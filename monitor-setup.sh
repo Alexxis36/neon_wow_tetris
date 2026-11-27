@@ -62,13 +62,21 @@ Persistent=true
 WantedBy=timers.target
 EOF
 
+# Общий триггер: если упадут несколько сервисов сразу, проверка запустится один раз.
+# Через target systemd не пытается передать exit status нескольким источникам.
+cat > "/etc/systemd/system/$SERVICE-failure.target" <<EOF
+[Unit]
+Description=NEON TETRIS health check on service failure
+Wants=$SERVICE.service
+EOF
+
 # Падение любого из этих сервисов немедленно запускает проверку и алерт.
 for unit in nginx neon-tetris-api certbot-renew; do
   drop_dir="/etc/systemd/system/${unit}.service.d"
   mkdir -p "$drop_dir"
   cat > "$drop_dir/monitor.conf" <<EOF
 [Unit]
-OnFailure=$SERVICE.service
+OnFailure=$SERVICE-failure.target
 EOF
 done
 

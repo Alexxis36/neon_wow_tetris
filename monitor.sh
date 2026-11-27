@@ -78,9 +78,10 @@ if (( ${#problems[@]} == 0 )); then
   message="✅ NEON TETRIS ($HOST, $IP): всё работает"
 else
   signature="$(printf '%s\n' "${problems[@]}" | sort | tr '\n' '|')"
-  message=$'⚠️ NEON TETRIS ('"$HOST"', '"$IP"'):\n'
+  printf -v message '⚠️ NEON TETRIS (%s, %s):\n' "$HOST" "$IP"
   for p in "${problems[@]}"; do
-    message+="• $p"$'\n'
+    printf -v line '• %s\n' "$p"
+    message+="$line"
   done
 fi
 
