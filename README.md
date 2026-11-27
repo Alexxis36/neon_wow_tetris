@@ -156,7 +156,9 @@ sudo bash https.sh
 
 `monitor-setup.sh` ставит проверку каждые 6 часов и немедленный alert при падении `nginx`, API топа или сервиса продления сертификата. Проверяются: ответ сайта, `/api/health`, активность сервисов и срок сертификата (предупреждение за 2 дня до окончания). Повторные алерты по одной и той же проблеме приходят не чаще раза в сутки.
 
-Чтобы получать уведомления в Telegram, заполни `/etc/neon-tetris/monitor.env`:
+Чтобы получать уведомления в Telegram, заполни `/etc/neon-tetris/monitor.env`.
+
+**Если Telegram доступен с сервера:**
 
 ```bash
 TELEGRAM_BOT_TOKEN=токен_от_BotFather
@@ -165,7 +167,25 @@ sudo chmod 600 /etc/neon-tetris/monitor.env
 sudo systemctl restart neon-monitor.service
 ```
 
-Без токена результаты проверки всё равно пишутся в `journalctl -u neon-monitor.service`.
+**Если сервер в РФ и Telegram API заблокирован**, используй Cloudflare Worker из `telegram-relay-worker.js`:
+
+1. Cloudflare Dashboard → **Workers & Pages** → **Create Worker**.
+2. Вставь код из `telegram-relay-worker.js` и нажми **Deploy**.
+3. В **Settings → Variables** добавь два секрета:
+   - `TELEGRAM_BOT_TOKEN` — токен от `@BotFather`;
+   - `TELEGRAM_RELAY_SECRET` — случайная строка, например `openssl rand -hex 24`.
+4. Заполни `/etc/neon-tetris/monitor.env`:
+
+```bash
+TELEGRAM_CHAT_ID=твой_chat_id
+TELEGRAM_RELAY_URL=https://<worker>.<account>.workers.dev/send
+TELEGRAM_RELAY_SECRET=та_же_случайная_строка
+sudo chmod 600 /etc/neon-tetris/monitor.env
+sudo systemctl restart neon-monitor.service
+sudo systemctl start neon-monitor.service
+```
+
+Токен бота остаётся только в Cloudflare; сервер передаёт Worker лишь секрет, `chat_id` и текст. Без настроенного канала результаты проверки всё равно пишутся в `journalctl -u neon-monitor.service`.
 
 ---
 
@@ -183,6 +203,7 @@ sudo systemctl restart neon-monitor.service
 ├── leaderboard.sh # установка API топа + systemd-сервис
 ├── monitor.sh     # проверка сайта, API, сервисов и сертификата
 ├── monitor-setup.sh # установка мониторинга + systemd-таймер
+├── telegram-relay-worker.js # Cloudflare Worker для алертов, если Telegram заблокирован
 ├── https.sh       # сертификат Let's Encrypt по IP + автопродление
 ├── .gitattributes # принудительно LF для .sh
 └── .gitignore     # исключения для GitHub

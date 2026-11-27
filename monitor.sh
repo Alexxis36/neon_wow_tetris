@@ -109,15 +109,36 @@ if [[ "$should_send" != true ]]; then
 fi
 
 send_telegram() {
-  local token="${TELEGRAM_BOT_TOKEN:-}"
   local chat="${TELEGRAM_CHAT_ID:-}"
-  if [[ -z "$token" || -z "$chat" ]]; then
+  local token="${TELEGRAM_BOT_TOKEN:-}"
+  local relay="${TELEGRAM_RELAY_URL:-}"
+  local secret="${TELEGRAM_RELAY_SECRET:-}"
+  local response payload
+
+  if [[ -z "$chat" ]]; then
     return 0
   fi
-  if ! curl -fsS --max-time 10 -X POST "https://api.telegram.org/bot${token}/sendMessage" \
-      --data-urlencode "chat_id=${chat}" \
-      --data-urlencode "text=${message}" >/dev/null 2>&1; then
-    echo "Не удалось отправить сообщение в Telegram" >&2
+
+  payload="$(python3 -c 'import json, sys; print(json.dumps({"chat_id": sys.argv[1], "text": sys.argv[2]}, ensure_ascii=False))' "$chat" "$message")"
+
+  # Cloudflare Worker: токен бота лежит в Worker, сервер шлёт только секрет и текст.
+  if [[ -n "$relay" && -n "$secret" ]]; then
+    if ! response="$(curl -fsS --max-time 15 -X POST "$relay" \
+        -H 'Content-Type: application/json' \
+        -H "X-Relay-Secret: ${secret}" \
+        --data "$payload" 2>/dev/null)" || [[ "$response" != *'"ok":true'* ]]; then
+      echo "Не удалось отправить сообщение через Cloudflare relay" >&2
+    fi
+    return 0
+  fi
+
+  # Прямая отправка, если Telegram доступен с сервера.
+  if [[ -n "$token" ]]; then
+    if ! response="$(curl -fsS --max-time 15 -X POST "https://api.telegram.org/bot${token}/sendMessage" \
+        -H 'Content-Type: application/json' \
+        --data "$payload" 2>/dev/null)" || [[ "$response" != *'"ok":true'* ]]; then
+      echo "Не удалось отправить сообщение в Telegram" >&2
+    fi
   fi
 }
 

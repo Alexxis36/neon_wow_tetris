@@ -18,16 +18,23 @@ SERVICE="neon-monitor"
 
 echo "==> Устанавливаем утилиты"
 apt-get update -y
-DEBIAN_FRONTEND=noninteractive apt-get install -y curl openssl
+DEBIAN_FRONTEND=noninteractive apt-get install -y curl openssl python3
 
 echo "==> Готовим конфиг $ENV_FILE"
 mkdir -p "$CONFIG_DIR"
 if [[ ! -f "$ENV_FILE" ]]; then
   cat > "$ENV_FILE" <<EOF
-# Данные для уведомлений в Telegram. Заполни, чтобы получать алерты.
-# Бот создаётся у @BotFather, chat id можно узнать у @userinfobot.
-# TELEGRAM_BOT_TOKEN=123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11
+# Уведомления. Если Telegram недоступен с сервера, используй Cloudflare Worker
+# (файл telegram-relay-worker.js из репозитория) и заполни пару RELAY-переменных.
 # TELEGRAM_CHAT_ID=123456789
+#
+# Вариант A — прямая отправка, если Telegram открывается с VPS:
+# TELEGRAM_BOT_TOKEN=123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11
+#
+# Вариант B — через Cloudflare Worker (рекомендуется для РФ):
+# TELEGRAM_RELAY_URL=https://<worker>.<account>.workers.dev/send
+# TELEGRAM_RELAY_SECRET=случайная_строка_из_openssl_rand_hex_24
+# В самом Worker выставь секреты TELEGRAM_BOT_TOKEN и TELEGRAM_RELAY_SECRET.
 EOF
 fi
 chown root:root "$ENV_FILE"
