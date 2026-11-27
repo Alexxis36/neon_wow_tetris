@@ -521,7 +521,12 @@
     playerLabel.textContent = settings.playerName || '—';
   }
 
+  function nameGateOpen() {
+    return !nameGate.classList.contains('is-hidden');
+  }
+
   function openNameGate() {
+    if (state === 'playing') togglePause();
     nameInput.value = settings.playerName || '';
     nameGate.classList.remove('is-hidden');
     nameInput.focus();
@@ -714,6 +719,7 @@
   }
 
   function startGame() {
+    if (nameGateOpen()) return;
     board = emptyBoard();
     bag = [];
     queue = [];
@@ -758,8 +764,10 @@
     sfx.over();
   }
 
+  // Счётчик сбрасывается только на новой фигуре. Если вертеть фигуру у земли,
+  // она всё равно зафиксируется после MAX_LOCK_RESETS действий.
   function resetLock() {
-    if (lockTimer > 0 && lockResets < MAX_LOCK_RESETS) {
+    if (isGrounded() && lockResets < MAX_LOCK_RESETS) {
       lockTimer = 0;
       lockResets++;
     }
@@ -805,7 +813,6 @@
     lastMoveWasRotation = false;
     if (manual) score += 1;
     lockTimer = 0;
-    lockResets = 0;
     if (manual) updateUI();
     return true;
   }
@@ -1322,6 +1329,7 @@
   let moveRepeatWaiting = true;
 
   function runAction(action) {
+    if (state !== 'playing') return;
     switch (action) {
       case 'left': move(-1); break;
       case 'right': move(1); break;
@@ -1403,6 +1411,9 @@
   }
 
   window.addEventListener('keydown', (e) => {
+    // Пока не введено имя, не перехватываем клавиши — иначе Enter/Space
+    // случайно запускали игру вместо ввода в форму.
+    if (nameGateOpen()) return;
     if (handledKeys.has(e.code)) e.preventDefault();
 
     if (state !== 'playing') {
