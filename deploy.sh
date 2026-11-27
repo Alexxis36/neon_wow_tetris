@@ -18,6 +18,8 @@ apt-get update -y
 DEBIAN_FRONTEND=noninteractive apt-get install -y nginx git curl
 
 echo "==> Клонируем репозиторий в $WEB_ROOT"
+# Файлы принадлежат www-data, поэтому git как root требует явного trusted-каталога.
+git config --global --add safe.directory "$WEB_ROOT" || true
 if [[ -e "$WEB_ROOT" ]]; then
   if [[ -d "$WEB_ROOT/.git" ]]; then
     git -C "$WEB_ROOT" pull --ff-only
