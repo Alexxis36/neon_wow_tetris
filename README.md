@@ -152,9 +152,21 @@ sudo bash https.sh
 
 > Если IP у провайдера динамический и изменится, сертификат нужно будет выпустить заново.
 
+### Бэкапы топа
+
+`backup-setup.sh` ставит ежедневный бэкап в `/var/lib/neon-tetris/backups` (по умолчанию в 03:17 UTC). Архив `tar.gz` содержит `scores.json` и `used-tokens.json`; архивы старше 30 дней удаляются. Секретный ключ сессий в бэкап не попадает.
+
+```bash
+sudo /usr/local/bin/neon-backup                         # сделать бэкап вручную
+sudo /usr/local/bin/neon-restore-backup                 # список архивов
+sudo /usr/local/bin/neon-restore-backup /var/lib/neon-tetris/backups/neon-tetris-YYYYMMDD-HHMMSS.tar.gz
+```
+
+Перед восстановлением текущий `scores.json` сохраняется с суффиксом `before-restore-*`.
+
 ### Мониторинг сервера
 
-`monitor-setup.sh` ставит проверку каждые 6 часов и немедленный alert при падении `nginx`, API топа или сервиса продления сертификата. Проверяются: ответ сайта, `/api/health`, активность сервисов и срок сертификата (предупреждение за 2 дня до окончания). Повторные алерты по одной и той же проблеме приходят не чаще раза в сутки.
+`monitor-setup.sh` ставит проверку каждые 6 часов и немедленный alert при падении `nginx`, API топа или сервиса продления сертификата. Проверяются: ответ сайта, `/api/health`, активность сервисов, срок сертификата (предупреждение за 2 дня до окончания) и свежесть бэкапа топа (если старше 48 часов). Повторные алерты по одной и той же проблеме приходят не чаще раза в сутки.
 
 Чтобы получать уведомления в Telegram, заполни `/etc/neon-tetris/monitor.env`.
 
@@ -203,6 +215,9 @@ sudo systemctl start neon-monitor.service
 ├── leaderboard.sh # установка API топа + systemd-сервис
 ├── monitor.sh     # проверка сайта, API, сервисов и сертификата
 ├── monitor-setup.sh # установка мониторинга + systemd-таймер
+├── backup.sh      # ежедневный бэкап scores.json
+├── backup-setup.sh # установка таймера бэкапов и утилиты восстановления
+├── restore-backup.sh # восстановление топа из архива
 ├── telegram-relay-worker.js # Cloudflare Worker для алертов, если Telegram заблокирован
 ├── https.sh       # сертификат Let's Encrypt по IP + автопродление
 ├── .gitattributes # принудительно LF для .sh

@@ -72,6 +72,18 @@ else
   fi
 fi
 
+# --- Свежесть бэкапа топа ---
+BACKUP_DIR="$STATE_DIR/backups"
+latest="$(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'neon-tetris-*.tar.gz' -printf '%T@\n' 2>/dev/null | sort -n | tail -n 1)"
+if [[ -z "$latest" ]]; then
+  add_problem "Бэкап топа не найден"
+else
+  backup_age_hours=$(( (NOW - ${latest%.*}) / 3600 ))
+  if (( backup_age_hours > 48 )); then
+    add_problem "Последний бэкап топа был $backup_age_hours ч назад"
+  fi
+fi
+
 # --- Формирование состояния ---
 if (( ${#problems[@]} == 0 )); then
   signature="OK"

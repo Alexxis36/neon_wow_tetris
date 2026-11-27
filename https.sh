@@ -190,6 +190,11 @@ EOF
 nginx -t
 systemctl reload nginx
 
+if [[ -f "$WEB_ROOT/backup-setup.sh" ]]; then
+  echo "==> Настраиваем бэкапы топа"
+  bash "$WEB_ROOT/backup-setup.sh"
+fi
+
 if [[ -f "$WEB_ROOT/monitor-setup.sh" ]]; then
   echo "==> Настраиваем мониторинг сервера"
   bash "$WEB_ROOT/monitor-setup.sh"

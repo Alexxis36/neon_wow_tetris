@@ -41,6 +41,11 @@ if [[ -f "$WEB_ROOT/leaderboard.sh" ]]; then
   bash "$WEB_ROOT/leaderboard.sh"
 fi
 
+if [[ -f "$WEB_ROOT/backup-setup.sh" ]]; then
+  echo "==> Настраиваем бэкапы топа"
+  bash "$WEB_ROOT/backup-setup.sh"
+fi
+
 IP="$(hostname -I | awk '{print $1}')"
 HAS_TLS=false
 if [[ -f "/etc/letsencrypt/live/$IP/fullchain.pem" ]]; then HAS_TLS=true; fi
