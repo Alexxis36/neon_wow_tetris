@@ -35,6 +35,11 @@ chown -R root:root "$WEB_ROOT/.well-known"
 find "$WEB_ROOT/.well-known" -type d -exec chmod 755 {} +
 find "$WEB_ROOT/.well-known" -type f -exec chmod 644 {} +
 
+if [[ -f "$WEB_ROOT/leaderboard.sh" ]]; then
+  echo "==> Настраиваем API общего топа"
+  bash "$WEB_ROOT/leaderboard.sh"
+fi
+
 # Временно оставляем только HTTP и явно отдаём папку challenge.
 cat > "/etc/nginx/sites-available/$SITE_NAME" <<EOF
 server {
@@ -49,6 +54,14 @@ server {
         root $WEB_ROOT;
         allow all;
         try_files \$uri =404;
+    }
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
     }
 
     location / {
@@ -151,6 +164,14 @@ server {
 
     root $WEB_ROOT;
     index index.html;
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    }
 
     location / {
         try_files \$uri \$uri/ /index.html;

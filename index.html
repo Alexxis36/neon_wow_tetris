@@ -12,6 +12,20 @@
   <div class="bg-glow bg-glow--two"></div>
   <div class="scanlines"></div>
 
+  <div class="name-gate is-hidden" id="name-gate">
+    <div class="name-gate__card">
+      <div class="name-gate__eyebrow">NEON ARENA</div>
+      <h2 class="name-gate__title">КТО ТЫ?</h2>
+      <p class="name-gate__text">Введи имя — оно появится в топе игроков.</p>
+      <form class="name-gate__form" id="name-form">
+        <input class="name-gate__input" id="player-name" type="text" maxlength="16"
+               placeholder="Твоё имя" autocomplete="nickname" spellcheck="false" required>
+        <button class="name-gate__btn" type="submit">ВОЙТИ</button>
+      </form>
+      <div class="name-gate__hint">Максимум 16 символов</div>
+    </div>
+  </div>
+
   <div class="app">
     <header class="header">
       <div class="logo">
@@ -34,11 +48,20 @@
         </section>
 
         <section class="block stats">
+          <div class="stat stat--player"><span class="stat__label">ИГРОК</span><span class="stat__value" id="player-label">—</span></div>
           <div class="stat stat--record"><span class="stat__label">РЕКОРД</span><span class="stat__value" id="best-score">0</span></div>
           <div class="stat"><span class="stat__label">ОЧКИ</span><span class="stat__value" id="score">0</span></div>
           <div class="stat"><span class="stat__label">УРОВЕНЬ</span><span class="stat__value" id="level">1</span></div>
           <div class="stat"><span class="stat__label">ЛИНИИ</span><span class="stat__value" id="lines">0</span></div>
           <div class="stat"><span class="stat__label">КОМБО</span><span class="stat__value" id="combo">—</span></div>
+        </section>
+
+        <section class="block leaderboard-block">
+          <h2 class="block__title">ТОП ИГРОКОВ</h2>
+          <ol class="leaderboard" id="leaderboard">
+            <li class="leaderboard__empty">Загрузка...</li>
+          </ol>
+          <button class="name-change" id="change-name" type="button">СМЕНИТЬ ИМЯ</button>
         </section>
 
         <section class="block volume-block">

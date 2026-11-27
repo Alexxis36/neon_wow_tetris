@@ -36,6 +36,11 @@ chown -R root:root "$WEB_ROOT"
 find "$WEB_ROOT" -type d -exec chmod 755 {} +
 find "$WEB_ROOT" -type f -exec chmod 644 {} +
 
+if [[ -f "$WEB_ROOT/leaderboard.sh" ]]; then
+  echo "==> Настраиваем API общего топа"
+  bash "$WEB_ROOT/leaderboard.sh"
+fi
+
 IP="$(hostname -I | awk '{print $1}')"
 HAS_TLS=false
 if [[ -f "/etc/letsencrypt/live/$IP/fullchain.pem" ]]; then HAS_TLS=true; fi
@@ -52,6 +57,14 @@ server {
 
     root $WEB_ROOT;
     index index.html;
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    }
 
     location / {
         try_files \$uri \$uri/ /index.html;

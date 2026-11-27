@@ -62,7 +62,7 @@
   const STORAGE_KEY = 'neon-tetris-v1';
   const DEFAULT_SETTINGS = {
     bestScore: 0, bestLines: 0, bestLevel: 1,
-    music: 55, sfx: 75, soundOn: true, startLevel: 1, ghost: true
+    music: 55, sfx: 75, soundOn: true, startLevel: 1, ghost: true, playerName: ''
   };
 
   const clampInt = (value, min, max, fallback) => {
@@ -83,7 +83,8 @@
         sfx: clampInt(p.sfx, 0, 100, 75),
         soundOn: p.soundOn !== false,
         startLevel: clampInt(p.startLevel, 1, 10, 1),
-        ghost: p.ghost !== false
+        ghost: p.ghost !== false,
+        playerName: typeof p.playerName === 'string' ? p.playerName.slice(0, 16) : ''
       };
     } catch (_) {
       return { ...DEFAULT_SETTINGS };
@@ -125,6 +126,13 @@
   const comboPopup = document.getElementById('combo-popup');
   const catCanvas = document.getElementById('cat');
   const catCtx = catCanvas.getContext('2d');
+  const nameGate = document.getElementById('name-gate');
+  const nameForm = document.getElementById('name-form');
+  const nameInput = document.getElementById('player-name');
+  const changeNameBtn = document.getElementById('change-name');
+  const playerLabel = document.getElementById('player-label');
+  const leaderboardEl = document.getElementById('leaderboard');
+
   const ui = {
     best: document.getElementById('best-score'),
     score: document.getElementById('score'),
@@ -237,6 +245,8 @@
   syncGhostToggle();
   syncSoundButton();
   syncPauseButton();
+  syncPlayerLabel();
+  if (settings.playerName) loadLeaderboard(); else openNameGate();
 
   // ---------- Утилиты ----------
   const emptyBoard = () => Array.from({ length: ROWS }, () => Array(COLS).fill(null));
@@ -498,6 +508,113 @@
     fadeMusic(0, 0.4);
   }
 
+  // ---------- Игрок и общий топ ----------
+  function cleanPlayerName(raw) {
+    return String(raw == null ? '' : raw)
+      .replace(/[\u0000-\u001F\u007F]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 16);
+  }
+
+  function syncPlayerLabel() {
+    playerLabel.textContent = settings.playerName || '—';
+  }
+
+  function openNameGate() {
+    nameInput.value = settings.playerName || '';
+    nameGate.classList.remove('is-hidden');
+    nameInput.focus();
+    nameInput.select();
+  }
+
+  function closeNameGate() {
+    nameGate.classList.add('is-hidden');
+  }
+
+  function renderLeaderboard(list) {
+    leaderboardEl.replaceChildren();
+    if (!Array.isArray(list) || list.length === 0) {
+      const empty = document.createElement('li');
+      empty.className = 'leaderboard__empty';
+      empty.textContent = 'Топ пока пуст — сыграй первую партию';
+      leaderboardEl.appendChild(empty);
+      return;
+    }
+
+    list.forEach((entry, index) => {
+      const li = document.createElement('li');
+      li.className = 'leaderboard__item';
+      if (settings.playerName && typeof entry.name === 'string' &&
+          entry.name.toLocaleLowerCase('ru') === settings.playerName.toLocaleLowerCase('ru')) {
+        li.classList.add('is-you');
+      }
+
+      const rank = document.createElement('span');
+      rank.className = 'leaderboard__rank';
+      rank.textContent = `${index + 1}.`;
+
+      const name = document.createElement('span');
+      name.className = 'leaderboard__name';
+      name.textContent = String(entry.name || 'Игрок');
+
+      const scoreEl = document.createElement('span');
+      scoreEl.className = 'leaderboard__score';
+      const n = Number(entry.score);
+      scoreEl.textContent = Number.isFinite(n) ? n.toLocaleString('ru-RU') : '0';
+
+      li.append(rank, name, scoreEl);
+      leaderboardEl.appendChild(li);
+    });
+  }
+
+  async function loadLeaderboard() {
+    try {
+      const res = await fetch('/api/scores', { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      renderLeaderboard(data.top);
+    } catch (_) {
+      const empty = document.createElement('li');
+      empty.className = 'leaderboard__empty';
+      empty.textContent = 'Не удалось загрузить топ';
+      leaderboardEl.replaceChildren(empty);
+    }
+  }
+
+  async function submitScore() {
+    if (!settings.playerName || score <= 0) return;
+    try {
+      const res = await fetch('/api/scores', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: settings.playerName, score })
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      renderLeaderboard(data.top);
+    } catch (_) {
+      loadLeaderboard();
+    }
+  }
+
+  nameForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = cleanPlayerName(nameInput.value);
+    if (!name) {
+      nameInput.focus();
+      return;
+    }
+    settings.playerName = name;
+    saveSettings();
+    syncPlayerLabel();
+    closeNameGate();
+    loadLeaderboard();
+    if (state === 'over' && score > 0) submitScore();
+  });
+
+  changeNameBtn.addEventListener('click', openNameGate);
+
   // ---------- Игра ----------
   function updateRecord() {
     if (score > bestScore) bestScore = score;
@@ -636,6 +753,7 @@
     hideComboPopup();
     musicStop();
     saveSettings();
+    submitScore();
     showOverlay('over');
     sfx.over();
   }
