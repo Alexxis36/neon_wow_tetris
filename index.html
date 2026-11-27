@@ -59,12 +59,36 @@
           <div class="stat"><span class="stat__label">КОМБО</span><span class="stat__value" id="combo">—</span></div>
         </section>
 
+        <section class="block profile-block">
+          <h2 class="block__title">ПРОФИЛЬ</h2>
+          <div class="stat"><span class="stat__label">ПАРТИЙ</span><span class="stat__value" id="profile-games">0</span></div>
+          <div class="stat"><span class="stat__label">ЛИНИЙ ВСЕГО</span><span class="stat__value" id="profile-lines">0</span></div>
+          <div class="stat"><span class="stat__label">ЛУЧШЕЕ КОМБО</span><span class="stat__value" id="profile-combo">—</span></div>
+          <div class="stat"><span class="stat__label">ПОСЛЕДНЯЯ ИГРА</span><span class="stat__value stat__value--date" id="profile-last">—</span></div>
+        </section>
+
         <section class="block leaderboard-block">
           <h2 class="block__title">ТОП ИГРОКОВ</h2>
+          <div class="range-tabs" id="leaderboard-range" aria-label="Период топа">
+            <button class="range-tab is-active" type="button" data-range="all" aria-pressed="true">ВСЁ</button>
+            <button class="range-tab" type="button" data-range="today" aria-pressed="false">СЕГОДНЯ</button>
+            <button class="range-tab" type="button" data-range="week" aria-pressed="false">НЕДЕЛЯ</button>
+          </div>
           <ol class="leaderboard" id="leaderboard">
             <li class="leaderboard__empty">Загрузка...</li>
           </ol>
           <button class="name-change" id="change-name" type="button">СМЕНИТЬ ИМЯ</button>
+        </section>
+
+        <section class="block replay-block">
+          <h2 class="block__title">РЕПЛЕЙ</h2>
+          <input class="replay__input" id="replay-code" type="text" placeholder="Код NT1..." spellcheck="false"
+                 aria-label="Код реплея">
+          <div class="replay__actions">
+            <button class="replay__btn" id="replay-watch" type="button">СМОТРЕТЬ</button>
+            <button class="replay__btn" id="replay-copy" type="button" data-reset="КОПИРОВАТЬ ПОСЛ." disabled>КОПИРОВАТЬ ПОСЛ.</button>
+          </div>
+          <div class="replay__status" id="replay-status" role="status"></div>
         </section>
 
         <section class="block volume-block">
@@ -115,6 +139,7 @@
         <div class="board-frame">
           <canvas id="board" width="300" height="600" aria-label="Игровое поле тетриса"></canvas>
           <div class="combo-popup" id="combo-popup" aria-live="polite"></div>
+          <div class="replay-badge is-hidden" id="replay-badge" role="button" tabindex="0" title="Остановить реплей">РЕПЛЕЙ · ESC — ВЫХОД</div>
           <div class="overlay" id="overlay">
             <div class="overlay__card">
               <div class="overlay__eyebrow" id="overlay-eyebrow">ARCADE MODE</div>

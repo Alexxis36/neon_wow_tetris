@@ -23,6 +23,7 @@ const USED_FILE = process.env.USED_FILE || path.join(DATA_DIR, 'used-tokens.json
 const MAX_NAME = 16;
 const MAX_ENTRIES = 50;
 const MAX_BODY = 8192;
+const RANGES = new Set(['all', 'today', 'week']);
 const MAX_SCORE = 2_000_000;
 const MAX_SESSION_AGE_MS = 2 * 60 * 60 * 1000;
 const USED_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
@@ -89,8 +90,26 @@ function sortPlayers() {
   players = players.slice(0, MAX_ENTRIES);
 }
 
-function top(n = 5) {
-  return players.slice(0, n).map(p => ({ name: p.name, score: p.score }));
+function normalizeRange(raw) {
+  return RANGES.has(raw) ? raw : 'all';
+}
+
+function rangeThreshold(range) {
+  if (range === 'today') {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    return start.getTime();
+  }
+  if (range === 'week') return Date.now() - 7 * 24 * 60 * 60 * 1000;
+  return 0;
+}
+
+function top(n = 5, range = 'all') {
+  const threshold = rangeThreshold(range);
+  return players
+    .filter(p => threshold === 0 || Date.parse(p.updatedAt) >= threshold)
+    .slice(0, n)
+    .map(p => ({ name: p.name, score: p.score }));
 }
 
 async function persist() {
@@ -237,7 +256,7 @@ async function init() {
 
 // Все изменения сериализуем, чтобы параллельные запросы не теряли рекорды
 // и не давали двум запросам использовать один и тот же токен.
-function submit(name, score, tokenId, level, lines) {
+function submit(name, score, tokenId, level, lines, range) {
   queue = queue.catch(() => {}).then(async () => {
     if (usedTokens.has(tokenId)) return { error: 'token already used', status: 409 };
 
@@ -259,7 +278,7 @@ function submit(name, score, tokenId, level, lines) {
 
     sortPlayers();
     await persist();
-    return { top: top(5) };
+    return { top: top(5, range) };
   });
   return queue;
 }
@@ -288,7 +307,8 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (url.pathname === '/api/scores' && req.method === 'GET') {
-    return sendJson(res, 200, { top: top(5) });
+    const range = normalizeRange(url.searchParams.get('range'));
+    return sendJson(res, 200, { top: top(5, range), range });
   }
 
   if (url.pathname === '/api/scores' && req.method === 'POST') {
@@ -308,6 +328,7 @@ const server = http.createServer(async (req, res) => {
     const score = cleanScore(body && body.score);
     const level = cleanInt(body && body.level, 1, 99);
     const lines = cleanInt(body && body.lines, 0, 100_000);
+    const range = normalizeRange(body && body.range);
     const session = verifyToken(body && body.token);
 
     if (!session) {
@@ -321,7 +342,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     try {
-      const result = await submit(name, score, session.id, level, lines);
+      const result = await submit(name, score, session.id, level, lines, range);
       if (result.error) return sendJson(res, result.status, { error: result.error });
       return sendJson(res, 200, { top: result.top });
     } catch (err) {

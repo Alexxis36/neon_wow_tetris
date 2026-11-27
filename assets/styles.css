@@ -421,6 +421,131 @@ canvas { display: block; }
 }
 .name-change:hover { color: var(--cyan); border-color: rgba(0, 240, 255, 0.4); }
 
+/* Профиль игрока: те же строки, что и в статистике партии. */
+.profile-block { display: flex; flex-direction: column; gap: 10px; }
+.stat__value--date { font-size: 11px; letter-spacing: 0.02em; }
+
+/* Фильтр топа: всё время / сегодня / неделя. */
+.range-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin-bottom: 10px;
+  padding: 3px;
+  background: rgba(8, 6, 20, 0.55);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.range-tab {
+  padding: 5px 2px;
+  cursor: pointer;
+  font-family: var(--font-display);
+  font-size: 8px;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  transition: 0.18s;
+  touch-action: manipulation;
+}
+.range-tab:hover { color: var(--cyan); }
+.range-tab.is-active {
+  color: #080613;
+  background: linear-gradient(135deg, var(--cyan), #b26bff);
+  box-shadow: 0 0 12px rgba(0, 240, 255, 0.32);
+}
+
+/* Реплеи: ввод кода и запуск просмотра. */
+.replay-block { display: flex; flex-direction: column; gap: 8px; }
+.replay__input {
+  width: 100%;
+  padding: 7px 8px;
+  font-family: var(--font-display);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: var(--text);
+  background: rgba(8, 6, 20, 0.6);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  outline: none;
+}
+.replay__input:focus { border-color: rgba(0, 240, 255, 0.55); box-shadow: 0 0 12px rgba(0, 240, 255, 0.16); }
+.replay__input::placeholder { color: rgba(143, 136, 184, 0.5); }
+.replay__actions { display: flex; gap: 6px; }
+.replay__btn {
+  flex: 1;
+  padding: 6px 4px;
+  cursor: pointer;
+  font-family: var(--font-display);
+  font-size: 8px;
+  letter-spacing: 0.06em;
+  color: var(--cyan);
+  background: rgba(0, 240, 255, 0.07);
+  border: 1px solid rgba(0, 240, 255, 0.28);
+  border-radius: 6px;
+  transition: 0.18s;
+  touch-action: manipulation;
+}
+.replay__btn:hover:not(:disabled) { background: rgba(0, 240, 255, 0.18); border-color: var(--cyan); }
+.replay__btn:disabled { opacity: 0.35; cursor: default; }
+.replay__status { min-height: 12px; font-family: var(--font-display); font-size: 8px; letter-spacing: 0.04em; color: var(--pink); }
+
+.replay-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 6;
+  padding: 5px 8px;
+  cursor: pointer;
+  font-family: var(--font-display);
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  color: #fff;
+  background: rgba(157, 75, 255, 0.28);
+  border: 1px solid rgba(157, 75, 255, 0.7);
+  border-radius: 6px;
+  box-shadow: 0 0 14px rgba(157, 75, 255, 0.45);
+  user-select: none;
+  touch-action: manipulation;
+}
+.replay-badge.is-hidden { display: none; }
+
+.overlay__replay {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  font-family: var(--font-display);
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+.overlay__replay-code {
+  width: 100%;
+  padding: 6px;
+  font-family: var(--font-display);
+  font-size: 9px;
+  color: var(--cyan);
+  background: rgba(8, 6, 20, 0.7);
+  border: 1px solid rgba(0, 240, 255, 0.28);
+  border-radius: 5px;
+  text-align: center;
+}
+.overlay__copy {
+  padding: 6px;
+  cursor: pointer;
+  font-family: var(--font-display);
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  color: var(--cyan);
+  background: transparent;
+  border: 1px solid rgba(0, 240, 255, 0.3);
+  border-radius: 5px;
+  touch-action: manipulation;
+}
+.overlay__copy:hover { background: rgba(0, 240, 255, 0.14); }
+
 .settings-block { display: flex; flex-direction: column; gap: 12px; z-index: 10; }
 
 .setting-row {

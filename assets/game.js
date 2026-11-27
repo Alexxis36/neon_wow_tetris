@@ -15,6 +15,10 @@
   // Мягкое падение: чуть быстрее гравитации (~в 1,7 раза), но не резче 50 мс.
   const SOFT_DROP_FACTOR = 0.6;
   const SOFT_DROP_MIN = 50;
+  // Реплеи пишутся с фиксированным шагом симуляции: тайминги не зависят от fps.
+  const SIM_STEP = 1 / 60;
+  const MAX_REPLAY_EVENTS = 3000;
+  const REPLAY_PREFIX = 'NT1';
   const TYPES = ['I', 'J', 'L', 'O', 'S', 'T', 'Z'];
 
   const COLORS = {
@@ -64,13 +68,32 @@
   const STORAGE_KEY = 'neon-tetris-v1';
   const DEFAULT_SETTINGS = {
     bestScore: 0, bestLines: 0, bestLevel: 1,
-    music: 55, sfx: 75, soundOn: true, startLevel: 1, ghost: true, playerName: ''
+    music: 55, sfx: 75, soundOn: true, startLevel: 1, ghost: true, playerName: '',
+    profiles: {}
   };
 
   const clampInt = (value, min, max, fallback) => {
     const n = Number(value);
     return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
   };
+
+  function cleanProfiles(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const [key, value] of Object.entries(raw)) {
+      if (typeof key !== 'string' || !key || key.length > 16 || !value || typeof value !== 'object') continue;
+      const last = typeof value.lastPlayed === 'string' && Number.isFinite(Date.parse(value.lastPlayed))
+        ? value.lastPlayed : '';
+      out[key] = {
+        games: clampInt(value.games, 0, Number.MAX_SAFE_INTEGER, 0),
+        lines: clampInt(value.lines, 0, Number.MAX_SAFE_INTEGER, 0),
+        bestCombo: clampInt(value.bestCombo, 0, Number.MAX_SAFE_INTEGER, 0),
+        bestScore: clampInt(value.bestScore, 0, Number.MAX_SAFE_INTEGER, 0),
+        lastPlayed: last
+      };
+    }
+    return out;
+  }
 
   function loadSettings() {
     try {
@@ -86,7 +109,8 @@
         soundOn: p.soundOn !== false,
         startLevel: clampInt(p.startLevel, 1, 10, 1),
         ghost: p.ghost !== false,
-        playerName: typeof p.playerName === 'string' ? p.playerName.slice(0, 16) : ''
+        playerName: typeof p.playerName === 'string' ? p.playerName.slice(0, 16) : '',
+        profiles: cleanProfiles(p.profiles)
       };
     } catch (_) {
       return { ...DEFAULT_SETTINGS };
@@ -134,6 +158,17 @@
   const changeNameBtn = document.getElementById('change-name');
   const playerLabel = document.getElementById('player-label');
   const leaderboardEl = document.getElementById('leaderboard');
+  const leaderboardRangeEl = document.getElementById('leaderboard-range');
+  const rangeTabs = [...leaderboardRangeEl.querySelectorAll('.range-tab')];
+  const profileGamesEl = document.getElementById('profile-games');
+  const profileLinesEl = document.getElementById('profile-lines');
+  const profileComboEl = document.getElementById('profile-combo');
+  const profileLastEl = document.getElementById('profile-last');
+  const replayCodeInput = document.getElementById('replay-code');
+  const replayWatchBtn = document.getElementById('replay-watch');
+  const replayCopyBtn = document.getElementById('replay-copy');
+  const replayStatusEl = document.getElementById('replay-status');
+  const replayBadge = document.getElementById('replay-badge');
 
   const ui = {
     best: document.getElementById('best-score'),
@@ -225,6 +260,18 @@
   let onlineSession = null;
   let gameRandom = Math.random;
   let starting = false;
+  let simTick = 0;
+  let simAcc = 0;
+  let startLevelAtStart = settings.startLevel;
+  let currentSeed = 0;
+  let replayEvents = [];
+  let recordEvents = [];
+  let replayIndex = 0;
+  let replayMode = false;
+  let replayAgain = false;
+  let currentReplayCode = '';
+  let lastReplayCode = '';
+  let leaderboardRange = 'all';
   let softDropping = false;
   let soundOn = settings.soundOn;
   let musicVolume = settings.music / 100;
@@ -252,6 +299,7 @@
   syncSoundButton();
   syncPauseButton();
   syncPlayerLabel();
+  renderProfile();
   if (settings.playerName) loadLeaderboard(); else openNameGate();
 
   // ---------- Утилиты ----------
@@ -274,6 +322,84 @@
     const s = Math.floor(sec % 60);
     return `${m}:${String(s).padStart(2, '0')}`;
   };
+
+  // ---------- Реплеи ----------
+  // Записываем только действия игрока. Seed 7-bag и стартовый уровень хранятся
+  // в коде, поэтому повтор даёт ту же последовательность фигур.
+  const REPLAY_ACTIONS = new Set(['L', 'R', 'D', 'H', 'C', 'Z', 'O', 'S', 'U']);
+
+  function record(action) {
+    if (replayMode || state !== 'playing' || recordEvents.length >= MAX_REPLAY_EVENTS) return;
+    recordEvents.push({ t: simTick + 1, a: action });
+  }
+
+  function replayChecksum(body) {
+    let h = 2166136261;
+    for (let i = 0; i < body.length; i++) {
+      h ^= body.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h.toString(36);
+  }
+
+  function encodeReplay() {
+    const parts = [];
+    let prev = 0;
+    for (const ev of recordEvents) {
+      parts.push((ev.t - prev).toString(36), ev.a);
+      prev = ev.t;
+    }
+    const body = `${REPLAY_PREFIX}.${(currentSeed >>> 0).toString(36)}.${startLevelAtStart.toString(36)}.${parts.join('')}`;
+    return `${body}.${replayChecksum(body)}`;
+  }
+
+  function decodeReplay(raw) {
+    const code = String(raw == null ? '' : raw).trim().replace(/\s+/g, '');
+    const parts = code.split('.');
+    if (parts.length !== 5 || parts[0] !== REPLAY_PREFIX) return null;
+    const body = parts.slice(0, 4).join('.');
+    if (replayChecksum(body) !== parts[4]) return null;
+
+    const seed = parseInt(parts[1], 36);
+    const startLevel = parseInt(parts[2], 36);
+    if (!Number.isFinite(seed) || seed < 0 || seed > 0xFFFFFFFF) return null;
+    if (!Number.isFinite(startLevel) || startLevel < 1 || startLevel > 10) return null;
+
+    const str = parts[3];
+    if (str.length > MAX_REPLAY_EVENTS * 4) return null;
+    const events = [];
+    let t = 0;
+    for (let i = 0; i < str.length;) {
+      let delta = '';
+      while (i < str.length && ((str[i] >= '0' && str[i] <= '9') || (str[i] >= 'a' && str[i] <= 'z'))) {
+        delta += str[i++];
+      }
+      if (!delta || i >= str.length || !REPLAY_ACTIONS.has(str[i])) return null;
+      const step = parseInt(delta, 36);
+      if (!Number.isFinite(step) || step < 0 || step > 10_000_000) return null;
+      t += step;
+      events.push({ t, a: str[i++] });
+      if (events.length > MAX_REPLAY_EVENTS) return null;
+    }
+    return { seed: seed >>> 0, startLevel, events };
+  }
+
+  function applyReplayEvents() {
+    if (!replayMode) return;
+    while (replayIndex < replayEvents.length && replayEvents[replayIndex].t <= simTick + 1) {
+      const action = replayEvents[replayIndex++].a;
+      if (action === 'L') move(-1);
+      else if (action === 'R') move(1);
+      else if (action === 'D') stepDown(true);
+      else if (action === 'H') hardDrop();
+      else if (action === 'C') rotate(1);
+      else if (action === 'Z') rotate(-1);
+      else if (action === 'O') holdPiece();
+      else if (action === 'S') { softDropping = true; gravityTimer = 0; }
+      else if (action === 'U') { softDropping = false; gravityTimer = 0; }
+      if (state !== 'replay') break;
+    }
+  }
 
   function rotateMatrix(m, dir) {
     const n = m.length;
@@ -539,6 +665,46 @@
     playerLabel.textContent = settings.playerName || '—';
   }
 
+  function profileKey() {
+    return settings.playerName ? settings.playerName.toLocaleLowerCase('ru') : '';
+  }
+
+  function getProfile() {
+    const key = profileKey();
+    if (!key) return null;
+    if (!settings.profiles[key]) {
+      settings.profiles[key] = { games: 0, lines: 0, bestCombo: 0, bestScore: 0, lastPlayed: '' };
+    }
+    return settings.profiles[key];
+  }
+
+  function renderProfile() {
+    const p = getProfile();
+    profileGamesEl.textContent = p ? p.games.toLocaleString('ru-RU') : '—';
+    profileLinesEl.textContent = p ? p.lines.toLocaleString('ru-RU') : '—';
+    profileComboEl.textContent = p && p.bestCombo > 0 ? `x${p.bestCombo}` : '—';
+    if (p && p.lastPlayed) {
+      const d = new Date(p.lastPlayed);
+      profileLastEl.textContent = d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
+      profileLastEl.title = d.toLocaleString('ru-RU');
+    } else {
+      profileLastEl.textContent = '—';
+      profileLastEl.removeAttribute('title');
+    }
+  }
+
+  function recordProfileResult() {
+    const p = getProfile();
+    if (!p) return;
+    p.games++;
+    p.lines += lines;
+    p.bestCombo = Math.max(p.bestCombo, maxCombo);
+    p.bestScore = Math.max(p.bestScore, score);
+    p.lastPlayed = new Date().toISOString();
+    saveSettings();
+    renderProfile();
+  }
+
   function nameGateOpen() {
     return !nameGate.classList.contains('is-hidden');
   }
@@ -593,7 +759,7 @@
 
   async function loadLeaderboard() {
     try {
-      const res = await fetch('/api/scores', { cache: 'no-store' });
+      const res = await fetch(`/api/scores?range=${encodeURIComponent(leaderboardRange)}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       renderLeaderboard(data.top);
@@ -604,6 +770,22 @@
       leaderboardEl.replaceChildren(empty);
     }
   }
+
+  function setLeaderboardRange(range) {
+    if (!['all', 'today', 'week'].includes(range)) return;
+    leaderboardRange = range;
+    rangeTabs.forEach(tab => {
+      const active = tab.dataset.range === range;
+      tab.classList.toggle('is-active', active);
+      tab.setAttribute('aria-pressed', String(active));
+    });
+    loadLeaderboard();
+  }
+
+  leaderboardRangeEl.addEventListener('click', (e) => {
+    const tab = e.target.closest('.range-tab');
+    if (tab) setLeaderboardRange(tab.dataset.range);
+  });
 
   async function requestSession() {
     const res = await fetch('/api/session', { cache: 'no-store' });
@@ -630,6 +812,7 @@
           score,
           level,
           lines,
+          range: leaderboardRange,
           token: session.token
         })
       });
@@ -651,6 +834,7 @@
     settings.playerName = name;
     saveSettings();
     syncPlayerLabel();
+    renderProfile();
     closeNameGate();
     loadLeaderboard();
     if (state === 'over' && score > 0) submitScore();
@@ -660,6 +844,10 @@
 
   // ---------- Игра ----------
   function updateRecord() {
+    if (replayMode) {
+      ui.best.textContent = bestScore.toLocaleString('ru-RU');
+      return;
+    }
     if (score > bestScore) bestScore = score;
     if (lines > bestLines) bestLines = lines;
     if (level > bestLevel) bestLevel = level;
@@ -768,9 +956,20 @@
       starting = false;
     }
 
-    gameRandom = onlineSession && Number.isFinite(onlineSession.seed)
-      ? mulberry32(onlineSession.seed >>> 0)
-      : Math.random;
+    currentSeed = onlineSession && Number.isFinite(onlineSession.seed)
+      ? (onlineSession.seed >>> 0)
+      : (Math.random() * 0x100000000) >>> 0;
+    gameRandom = mulberry32(currentSeed);
+
+    recordEvents = [];
+    replayEvents = [];
+    replayIndex = 0;
+    replayMode = false;
+    replayAgain = false;
+    simTick = 0;
+    simAcc = 0;
+    startLevelAtStart = settings.startLevel;
+    replayBadge.classList.add('is-hidden');
 
     board = emptyBoard();
     bag = [];
@@ -810,10 +1009,155 @@
     releaseAllActions();
     hideComboPopup();
     musicStop();
-    saveSettings();
-    submitScore();
-    showOverlay('over');
+    replayBadge.classList.add('is-hidden');
+
+    if (replayMode) {
+      replayMode = false;
+      replayAgain = true;
+      showOverlay('replay-over');
+    } else {
+      currentReplayCode = encodeReplay();
+      lastReplayCode = currentReplayCode;
+      replayCopyBtn.disabled = false;
+      replayCopyBtn.textContent = 'КОПИРОВАТЬ ПОСЛ.';
+      replayAgain = false;
+      recordProfileResult();
+      saveSettings();
+      submitScore();
+      showOverlay('over');
+    }
     sfx.over();
+  }
+
+  // ---------- Просмотр реплеев ----------
+  function startReplay(code) {
+    const parsed = decodeReplay(code);
+    if (!parsed) {
+      replayStatusEl.textContent = 'Неверный код реплея';
+      return false;
+    }
+    if (nameGateOpen()) {
+      replayStatusEl.textContent = 'Сначала введи имя';
+      return false;
+    }
+
+    const cleanCode = String(code).trim().replace(/\s+/g, '');
+    releaseAllActions();
+    musicStop();
+    replayCodeInput.value = cleanCode;
+    currentSeed = parsed.seed;
+    startLevelAtStart = parsed.startLevel;
+    gameRandom = mulberry32(currentSeed);
+    currentReplayCode = cleanCode;
+    lastReplayCode = cleanCode;
+    replayCopyBtn.disabled = false;
+    replayEvents = parsed.events;
+    replayIndex = 0;
+    replayMode = true;
+    replayAgain = false;
+    recordEvents = [];
+    simTick = 0;
+    simAcc = 0;
+
+    board = emptyBoard();
+    bag = [];
+    queue = [];
+    holdType = null;
+    score = 0;
+    lines = 0;
+    level = parsed.startLevel;
+    combo = 0;
+    runBestAtStart = bestScore;
+    newRecord = false;
+    gameTime = 0;
+    pieces = 0;
+    maxCombo = 0;
+    shake = 0;
+    b2b = false;
+    clearing = null;
+    fallAnim = null;
+    particles = [];
+    fillQueue();
+    spawnNext();
+    drawPreview(holdCtx, holdCanvas, [], 1);
+
+    state = 'replay';
+    pauseBtn.textContent = '■';
+    pauseBtn.setAttribute('aria-label', 'Остановить реплей');
+    pauseBtn.title = 'Остановить реплей';
+    hideOverlay();
+    replayBadge.classList.remove('is-hidden');
+    replayStatusEl.textContent = `Реплей: ${parsed.events.length} действий`;
+    updateUI();
+    lastTime = performance.now();
+    musicStart();
+    return true;
+  }
+
+  function stopReplay() {
+    if (!replayMode) return;
+    replayMode = false;
+    replayEvents = [];
+    replayIndex = 0;
+    releaseAllActions();
+    musicStop();
+    hideComboPopup();
+    replayBadge.classList.add('is-hidden');
+    replayStatusEl.textContent = '';
+    board = emptyBoard();
+    bag = [];
+    queue = [];
+    holdType = null;
+    current = null;
+    score = 0;
+    lines = 0;
+    level = settings.startLevel;
+    combo = 0;
+    gameTime = 0;
+    pieces = 0;
+    maxCombo = 0;
+    state = 'start';
+    syncPauseButton();
+    showOverlay('start');
+    updateUI();
+    drawPreview(holdCtx, holdCanvas, [], 1);
+    drawPreview(nextCtx, nextCanvas, [], 3);
+  }
+
+  async function copyText(text, btn) {
+    let ok = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch (_) {}
+    if (!ok) {
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      try { ok = document.execCommand('copy'); } catch (_) {}
+      area.remove();
+    }
+    const reset = btn ? (btn.dataset.reset || 'КОПИРОВАТЬ') : 'КОПИРОВАТЬ';
+    if (ok && btn) {
+      btn.textContent = 'СКОПИРОВАНО';
+      setTimeout(() => { btn.textContent = reset; }, 1200);
+    } else if (btn) {
+      // Если браузер не дал доступ к буферу — хотя бы выделяем код для Ctrl+C.
+      const source = [...document.querySelectorAll('input')].find(el => el.value === text && !el.disabled);
+      if (source) {
+        source.focus();
+        source.select();
+        btn.textContent = 'CTRL+C';
+        setTimeout(() => { btn.textContent = reset; }, 1600);
+      }
+    }
+    return ok;
   }
 
   // Считаем все удачные ходы/повороты с момента появления фигуры, а не только
@@ -831,7 +1175,9 @@
   }
 
   function move(dx) {
-    if (state !== 'playing' || !current || collide(current.matrix, current.x + dx, current.y)) return;
+    if ((state !== 'playing' && state !== 'replay') || !current) return;
+    record(dx < 0 ? 'L' : 'R');
+    if (collide(current.matrix, current.x + dx, current.y)) return;
     current.x += dx;
     lastMoveWasRotation = false;
     resetLock();
@@ -839,7 +1185,8 @@
   }
 
   function rotate(dir) {
-    if (state !== 'playing' || !current) return;
+    if ((state !== 'playing' && state !== 'replay') || !current) return;
+    record(dir > 0 ? 'C' : 'Z');
     const from = current.rot;
     const to = (from + (dir === 1 ? 1 : 3)) % 4;
     const matrix = rotateMatrix(current.matrix, dir);
@@ -861,7 +1208,9 @@
   }
 
   function stepDown(manual = false) {
-    if (!current || collide(current.matrix, current.x, current.y + 1)) return false;
+    if (!current) return false;
+    if (manual) record('D');
+    if (collide(current.matrix, current.x, current.y + 1)) return false;
     current.y++;
     lastMoveWasRotation = false;
     if (manual) score += 1;
@@ -871,7 +1220,8 @@
   }
 
   function hardDrop() {
-    if (state !== 'playing' || !current) return;
+    if ((state !== 'playing' && state !== 'replay') || !current) return;
+    record('H');
     let dist = 0;
     while (!collide(current.matrix, current.x, current.y + 1)) {
       current.y++;
@@ -885,7 +1235,8 @@
   }
 
   function holdPiece() {
-    if (state !== 'playing' || !canHold) return;
+    if ((state !== 'playing' && state !== 'replay') || !canHold) return;
+    record('O');
     const type = current.type;
     if (holdType === null) {
       holdType = type;
@@ -1317,6 +1668,27 @@
   }
 
   // ---------- Оверлей ----------
+  function overlayStatsHtml() {
+    return `<div class="overlay__meta">` +
+      `<span>ОЧКИ <b>${score.toLocaleString('ru-RU')}</b></span>` +
+      `<span>ЛИНИИ <b>${lines}</b></span>` +
+      `<span>УРОВЕНЬ <b>${level}</b></span>` +
+      `<span>ФИГУРЫ <b>${pieces}</b></span>` +
+      `<span>ВРЕМЯ <b>${formatTime(gameTime)}</b></span>` +
+      `<span>КОМБО <b>${maxCombo >= 1 ? 'x' + maxCombo : '—'}</b></span>` +
+    `</div>`;
+  }
+
+  function replayBlockHtml() {
+    const code = lastReplayCode || currentReplayCode;
+    if (!code) return '';
+    return `<div class="overlay__replay">` +
+      `<span>КОД РЕПЛЕЯ</span>` +
+      `<input class="overlay__replay-code" id="overlay-replay-code" type="text" readonly value="${code}">` +
+      `<button class="overlay__copy" type="button" data-copy-replay>КОПИРОВАТЬ</button>` +
+    `</div>`;
+  }
+
   function showOverlay(kind) {
     overlay.classList.remove('is-hidden');
     if (kind === 'start') {
@@ -1333,26 +1705,32 @@
       overlayText.innerHTML = 'Игра на паузе.<br>Продолжай, когда будешь готов.';
       startBtn.textContent = 'ПРОДОЛЖИТЬ';
       overlayHint.textContent = 'P или Enter — продолжить';
+    } else if (kind === 'replay-over') {
+      overlayEyebrow.textContent = 'REPLAY END';
+      overlayTitle.textContent = 'РЕПЛЕЙ ЗАВЕРШЁН';
+      overlayText.innerHTML = overlayStatsHtml() +
+        `<span class="overlay__record">Посмотрел: <b>${settings.playerName || '—'}</b></span>` +
+        replayBlockHtml();
+      startBtn.textContent = 'ПОВТОР РЕПЛЕЯ';
+      overlayHint.textContent = 'Enter — повтор · вставь другой код в блок РЕПЛЕЙ';
     } else {
       overlayEyebrow.textContent = 'GAME OVER';
       overlayTitle.textContent = 'КОНЕЦ ИГРЫ';
-      overlayText.innerHTML =
-        `<div class="overlay__meta">` +
-          `<span>ОЧКИ <b>${score.toLocaleString('ru-RU')}</b></span>` +
-          `<span>ЛИНИИ <b>${lines}</b></span>` +
-          `<span>УРОВЕНЬ <b>${level}</b></span>` +
-          `<span>ФИГУРЫ <b>${pieces}</b></span>` +
-          `<span>ВРЕМЯ <b>${formatTime(gameTime)}</b></span>` +
-          `<span>КОМБО <b>${maxCombo >= 1 ? 'x' + maxCombo : '—'}</b></span>` +
-        `</div>` +
+      overlayText.innerHTML = overlayStatsHtml() +
         (newRecord ? '<span class="overlay__new">НОВЫЙ РЕКОРД!</span>' : '') +
-        `<span class="overlay__record">Лучший результат: <b>${bestScore.toLocaleString('ru-RU')}</b></span>`;
+        `<span class="overlay__record">Лучший результат: <b>${bestScore.toLocaleString('ru-RU')}</b></span>` +
+        replayBlockHtml();
       startBtn.textContent = 'ЕЩЁ РАЗ';
       overlayHint.textContent = 'Enter — рестарт';
     }
   }
 
   function hideOverlay() { overlay.classList.add('is-hidden'); }
+
+  overlay.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-copy-replay]');
+    if (btn) copyText(lastReplayCode || currentReplayCode, btn);
+  });
 
   function togglePause() {
     if (state === 'playing') {
@@ -1408,6 +1786,7 @@
     }
     if (action === 'down') {
       // Иначе накопленный таймер гравитации даст второй шаг сразу после первого.
+      record('S');
       softDropping = true;
       gravityTimer = 0;
     }
@@ -1419,6 +1798,7 @@
     if (!set || !set.delete(source) || set.size) return;
 
     if (action === 'down') {
+      record('U');
       softDropping = false;
       gravityTimer = 0;
     } else if (action === 'left' || action === 'right') {
@@ -1471,6 +1851,11 @@
     if (nameGateOpen()) return;
     if (handledKeys.has(e.code)) e.preventDefault();
 
+    if (state === 'replay') {
+      if (e.code === 'Escape' || e.code === 'KeyP') stopReplay();
+      return;
+    }
+
     if (state !== 'playing') {
       if (e.code === 'Enter' || e.code === 'Space') {
         if (state === 'paused') togglePause(); else if (!e.repeat) startGame();
@@ -1520,6 +1905,7 @@
   window.addEventListener('blur', () => {
     releaseAllActions();
     if (state === 'playing') togglePause();
+    else if (state === 'replay') stopReplay();
   });
 
   // На телефоне blur часто не приходит: вкладка уходит в фон через visibilitychange.
@@ -1527,13 +1913,41 @@
     if (!document.hidden) return;
     releaseAllActions();
     if (state === 'playing') togglePause();
+    else if (state === 'replay') stopReplay();
   });
 
   startBtn.addEventListener('click', () => {
-    if (state === 'paused') togglePause(); else startGame();
+    if (state === 'paused') togglePause();
+    else if (state === 'over' && replayAgain) startReplay(lastReplayCode);
+    else startGame();
   });
 
-  pauseBtn.addEventListener('click', () => togglePause());
+  pauseBtn.addEventListener('click', () => {
+    if (state === 'replay') stopReplay(); else togglePause();
+  });
+
+  replayBadge.addEventListener('click', stopReplay);
+  replayBadge.addEventListener('keydown', (e) => {
+    if (e.code === 'Enter' || e.code === 'Space') {
+      e.preventDefault();
+      stopReplay();
+    }
+  });
+
+  replayWatchBtn.addEventListener('click', () => {
+    startReplay(replayCodeInput.value);
+  });
+
+  replayCodeInput.addEventListener('keydown', (e) => {
+    if (e.code === 'Enter') {
+      e.preventDefault();
+      startReplay(replayCodeInput.value);
+    }
+  });
+
+  replayCopyBtn.addEventListener('click', () => {
+    if (lastReplayCode) copyText(lastReplayCode, replayCopyBtn);
+  });
 
   soundBtn.addEventListener('click', () => {
     soundOn = !soundOn;
@@ -1836,10 +2250,21 @@
     const dt = Math.max(0, Math.min(0.05, (time - lastTime) / 1000));
     lastTime = time;
     if (shake > 0) shake = Math.max(0, shake - dt);
-    if (state === 'playing') {
-      handleMoveRepeat(dt);
-      update(dt);
+
+    if (state === 'playing' || state === 'replay') {
+      simAcc = Math.min(simAcc + dt, SIM_STEP * 8);
+      while (simAcc >= SIM_STEP) {
+        applyReplayEvents();
+        if (state === 'playing') handleMoveRepeat(SIM_STEP);
+        if (state === 'playing' || state === 'replay') update(SIM_STEP);
+        simTick++;
+        simAcc -= SIM_STEP;
+        if (state !== 'playing' && state !== 'replay') break;
+      }
+    } else {
+      simAcc = 0;
     }
+
     if (board) drawBoard();
     updateCat(dt);
     drawCat();
