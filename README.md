@@ -152,6 +152,21 @@ sudo bash https.sh
 
 > Если IP у провайдера динамический и изменится, сертификат нужно будет выпустить заново.
 
+### Мониторинг сервера
+
+`monitor-setup.sh` ставит проверку каждые 6 часов и немедленный alert при падении `nginx`, API топа или сервиса продления сертификата. Проверяются: ответ сайта, `/api/health`, активность сервисов и срок сертификата (предупреждение за 2 дня до окончания). Повторные алерты по одной и той же проблеме приходят не чаще раза в сутки.
+
+Чтобы получать уведомления в Telegram, заполни `/etc/neon-tetris/monitor.env`:
+
+```bash
+TELEGRAM_BOT_TOKEN=токен_от_BotFather
+TELEGRAM_CHAT_ID=твой_chat_id
+sudo chmod 600 /etc/neon-tetris/monitor.env
+sudo systemctl restart neon-monitor.service
+```
+
+Без токена результаты проверки всё равно пишутся в `journalctl -u neon-monitor.service`.
+
 ---
 
 ## 📁 Структура
@@ -166,6 +181,8 @@ sudo bash https.sh
 ├── LICENSE        # лицензия MIT
 ├── deploy.sh      # автоустановка на VPS Ubuntu + nginx
 ├── leaderboard.sh # установка API топа + systemd-сервис
+├── monitor.sh     # проверка сайта, API, сервисов и сертификата
+├── monitor-setup.sh # установка мониторинга + systemd-таймер
 ├── https.sh       # сертификат Let's Encrypt по IP + автопродление
 ├── .gitattributes # принудительно LF для .sh
 └── .gitignore     # исключения для GitHub

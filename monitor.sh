@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+# Проверка здоровья NEON TETRIS: сайт, API, сервисы и срок сертификата.
+# Запускается systemd-таймером каждые 6 часов и по OnFailure сервисов.
+# Результат пишется в journal; при наличии Telegram-токена уходит уведомление.
+
+CONFIG_FILE="/etc/neon-tetris/monitor.env"
+STATE_DIR="/var/lib/neon-tetris"
+STATE_FILE="$STATE_DIR/monitor.state"
+CERT_WARN_DAYS=2
+REPEAT_ALERT_SEC=86400
+
+if [[ -r "$CONFIG_FILE" ]]; then
+  # shellcheck disable=SC1090
+  source "$CONFIG_FILE"
+fi
+
+mkdir -p "$STATE_DIR"
+
+IP="$(hostname -I | awk '{print $1}')"
+if [[ -z "$IP" ]]; then
+  echo "Не удалось определить IP сервера" >&2
+  exit 1
+fi
+
+NOW="$(date +%s)"
+HOST="$(hostname)"
+problems=()
+CERT="/etc/letsencrypt/live/$IP/cert.pem"
+
+if [[ -f "$CERT" ]]; then
+  BASE="https://$IP"
+else
+  BASE="http://$IP"
+fi
+
+add_problem() { problems+=("$1"); }
+
+# --- Сайт ---
+code="$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 10 "$BASE/" 2>/dev/null || true)"
+if [[ "$code" != "200" ]]; then
+  add_problem "Сайт отвечает $code (ожидался 200)"
+fi
+
+# --- API топа ---
+api_body="$(curl -fsS --max-time 10 "$BASE/api/health" 2>/dev/null || true)"
+if [[ "$api_body" != *'"ok":true'* ]]; then
+  add_problem "API топа недоступен или вернул: ${api_body:-пусто}"
+fi
+
+# --- Сервисы ---
+for unit in nginx neon-tetris-api certbot-renew.timer; do
+  if ! systemctl is-active --quiet "$unit" 2>/dev/null; then
+    add_problem "$unit не активен"
+  fi
+done
+
+# --- Срок действия сертификата ---
+if [[ ! -f "$CERT" ]]; then
+  add_problem "Сертификат не найден: $CERT"
+else
+  end_date="$(openssl x509 -enddate -noout -in "$CERT" 2>/dev/null | cut -d= -f2-)"
+  if [[ -z "$end_date" ]]; then
+    add_problem "Не удалось прочитать дату окончания сертификата"
+  else
+    end_epoch="$(date -u -d "$end_date" +%s 2>/dev/null || echo 0)"
+    days_left=$(( (end_epoch - NOW + 86399) / 86400 ))
+    if (( days_left < CERT_WARN_DAYS )); then
+      add_problem "Сертификат истекает через $days_left дн. ($end_date)"
+    fi
+  fi
+fi
+
+# --- Формирование состояния ---
+if (( ${#problems[@]} == 0 )); then
+  signature="OK"
+  message="✅ NEON TETRIS ($HOST, $IP): всё работает"
+else
+  signature="$(printf '%s\n' "${problems[@]}" | sort | tr '\n' '|')"
+  message=$'⚠️ NEON TETRIS ('"$HOST"', '"$IP"'):\n'
+  for p in "${problems[@]}"; do
+    message+="• $p"$'\n'
+  done
+fi
+
+last_signature=""
+last_time=0
+if [[ -f "$STATE_FILE" ]]; then
+  last_signature="$(sed -n '1p' "$STATE_FILE")"
+  last_time="$(sed -n '2p' "$STATE_FILE")"
+fi
+last_time="${last_time:-0}"
+
+should_send=false
+if [[ "$signature" != "$last_signature" ]]; then
+  should_send=true
+elif [[ "$signature" != "OK" ]] && (( NOW - last_time >= REPEAT_ALERT_SEC )); then
+  should_send=true
+fi
+
+printf '%s\n%s\n' "$signature" "$NOW" > "$STATE_FILE"
+
+echo "$(date -u '+%Y-%m-%d %H:%M:%S UTC') $message"
+
+if [[ "$should_send" != true ]]; then
+  exit 0
+fi
+
+send_telegram() {
+  local token="${TELEGRAM_BOT_TOKEN:-}"
+  local chat="${TELEGRAM_CHAT_ID:-}"
+  if [[ -z "$token" || -z "$chat" ]]; then
+    return 0
+  fi
+  if ! curl -fsS --max-time 10 -X POST "https://api.telegram.org/bot${token}/sendMessage" \
+      --data-urlencode "chat_id=${chat}" \
+      --data-urlencode "text=${message}" >/dev/null 2>&1; then
+    echo "Не удалось отправить сообщение в Telegram" >&2
+  fi
+}
+
+send_telegram

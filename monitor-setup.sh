@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Устанавливает мониторинг NEON TETRIS: проверки каждые 6 часов + оповещения
+# при падении nginx, API топа и сервиса продления сертификата.
+# Запуск: sudo bash monitor-setup.sh
+
+if [[ $EUID -ne 0 ]]; then
+  echo "Нужны права root: sudo bash monitor-setup.sh" >&2
+  exit 1
+fi
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CONFIG_DIR="/etc/neon-tetris"
+ENV_FILE="$CONFIG_DIR/monitor.env"
+BIN="/usr/local/bin/neon-monitor"
+SERVICE="neon-monitor"
+
+echo "==> Устанавливаем утилиты"
+apt-get update -y
+DEBIAN_FRONTEND=noninteractive apt-get install -y curl openssl
+
+echo "==> Готовим конфиг $ENV_FILE"
+mkdir -p "$CONFIG_DIR"
+if [[ ! -f "$ENV_FILE" ]]; then
+  cat > "$ENV_FILE" <<EOF
+# Данные для уведомлений в Telegram. Заполни, чтобы получать алерты.
+# Бот создаётся у @BotFather, chat id можно узнать у @userinfobot.
+# TELEGRAM_BOT_TOKEN=123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11
+# TELEGRAM_CHAT_ID=123456789
+EOF
+fi
+chown root:root "$ENV_FILE"
+chmod 600 "$ENV_FILE"
+
+echo "==> Устанавливаем скрипт проверки в $BIN"
+install -m 755 "$SCRIPT_DIR/monitor.sh" "$BIN"
+
+echo "==> Пишем systemd-юниты"
+cat > "/etc/systemd/system/$SERVICE.service" <<EOF
+[Unit]
+Description=NEON TETRIS server health check
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-$ENV_FILE
+ExecStart=$BIN
+EOF
+
+cat > "/etc/systemd/system/$SERVICE.timer" <<EOF
+[Unit]
+Description=NEON TETRIS health check every 6 hours
+
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:00:00
+RandomizedDelaySec=300
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
+# Падение любого из этих сервисов немедленно запускает проверку и алерт.
+for unit in nginx neon-tetris-api certbot-renew; do
+  drop_dir="/etc/systemd/system/${unit}.service.d"
+  mkdir -p "$drop_dir"
+  cat > "$drop_dir/monitor.conf" <<EOF
+[Unit]
+OnFailure=$SERVICE.service
+EOF
+done
+
+systemctl daemon-reload
+systemctl enable --now "$SERVICE.timer"
+
+echo "==> Первая проверка"
+"$BIN" || true
+
+echo ""
+echo "Готово. Таймер: $SERVICE.timer (каждые 6 часов)."
+echo "Чтобы получать алерты в Telegram, заполни $ENV_FILE и выполни:"
+echo "  systemctl restart $SERVICE.service"
