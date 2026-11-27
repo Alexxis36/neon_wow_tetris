@@ -7,6 +7,8 @@
   const CELL = 30;
   const LOCK_DELAY = 0.45;
   const MAX_LOCK_RESETS = 15;
+  // Полное время у земли для одной фигуры — не сбрасывается поворотами/киками.
+  const MAX_GROUND_LOCK_TIME = 1.5;
   // Свой автоповтор движения: сначала пауза DAS, затем частота ARR (мс).
   const DAS = 150;
   const ARR = 40;
@@ -219,6 +221,7 @@
   let gravityTimer = 0;
   let lockTimer = 0;
   let lockResets = 0;
+  let groundLockTotal = 0;
   let softDropping = false;
   let soundOn = settings.soundOn;
   let musicVolume = settings.music / 100;
@@ -707,6 +710,7 @@
     gravityTimer = 0;
     lockTimer = 0;
     lockResets = 0;
+    groundLockTotal = 0;
     lastMoveWasRotation = false;
     canHold = !usedHold;
     if (collide(current.matrix, current.x, current.y)) gameOver();
@@ -764,10 +768,11 @@
     sfx.over();
   }
 
-  // Счётчик сбрасывается только на новой фигуре. Если вертеть фигуру у земли,
-  // она всё равно зафиксируется после MAX_LOCK_RESETS действий.
+  // Считаем все удачные ходы/повороты с момента появления фигуры, а не только
+  // те, что случились уже у земли. Иначе спам в воздухе не расходовал лимит,
+  // и фигура могла висеть бесконечно. Счётчик сбрасывается только на новой фигуре.
   function resetLock() {
-    if (isGrounded() && lockResets < MAX_LOCK_RESETS) {
+    if (lockResets < MAX_LOCK_RESETS) {
       lockTimer = 0;
       lockResets++;
     }
@@ -1058,7 +1063,9 @@
 
     if (isGrounded()) {
       lockTimer += dt;
-      if (lockTimer >= LOCK_DELAY) lockPiece();
+      groundLockTotal += dt;
+      // Обычный lock delay или жёсткий предел времени у земли — что раньше.
+      if (lockTimer >= LOCK_DELAY || groundLockTotal >= MAX_GROUND_LOCK_TIME) lockPiece();
     } else {
       lockTimer = 0;
     }
