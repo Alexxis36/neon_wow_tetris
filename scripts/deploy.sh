@@ -2,14 +2,14 @@
 set -euo pipefail
 
 # Однокомандный деплой NEON TETRIS на свежий VPS Ubuntu + nginx.
-# Запуск: sudo bash deploy.sh
+# Запуск: sudo bash scripts/deploy.sh
 
 REPO_URL="https://github.com/Alexxis36/neon_wow_tetris.git"
 WEB_ROOT="/var/www/neon_wow_tetris"
 SITE_NAME="neon_wow_tetris"
 
 if [[ $EUID -ne 0 ]]; then
-  echo "Нужны права root: sudo bash deploy.sh" >&2
+  echo "Нужны права root: sudo bash scripts/deploy.sh" >&2
   exit 1
 fi
 
@@ -36,14 +36,14 @@ chown -R root:root "$WEB_ROOT"
 find "$WEB_ROOT" -type d -exec chmod 755 {} +
 find "$WEB_ROOT" -type f -exec chmod 644 {} +
 
-if [[ -f "$WEB_ROOT/leaderboard.sh" ]]; then
+if [[ -f "$WEB_ROOT/scripts/leaderboard.sh" ]]; then
   echo "==> Настраиваем API общего топа"
-  bash "$WEB_ROOT/leaderboard.sh"
+  bash "$WEB_ROOT/scripts/leaderboard.sh"
 fi
 
-if [[ -f "$WEB_ROOT/backup-setup.sh" ]]; then
+if [[ -f "$WEB_ROOT/scripts/backup-setup.sh" ]]; then
   echo "==> Настраиваем бэкапы топа"
-  bash "$WEB_ROOT/backup-setup.sh"
+  bash "$WEB_ROOT/scripts/backup-setup.sh"
 fi
 
 IP="$(hostname -I | awk '{print $1}')"
@@ -95,14 +95,14 @@ nginx -t
 systemctl enable --now nginx
 systemctl reload nginx
 
-if [[ -f "$WEB_ROOT/monitor-setup.sh" ]]; then
+if [[ -f "$WEB_ROOT/scripts/monitor-setup.sh" ]]; then
   echo "==> Настраиваем мониторинг сервера"
-  bash "$WEB_ROOT/monitor-setup.sh"
+  bash "$WEB_ROOT/scripts/monitor-setup.sh"
 fi
 
-if [[ -f "$WEB_ROOT/ssh-notify-setup.sh" ]]; then
+if [[ -f "$WEB_ROOT/scripts/ssh-notify-setup.sh" ]]; then
   echo "==> Настраиваем уведомления об SSH-входах"
-  bash "$WEB_ROOT/ssh-notify-setup.sh"
+  bash "$WEB_ROOT/scripts/ssh-notify-setup.sh"
 fi
 
 echo "==> Открываем 80-й порт в ufw, если он включён"

@@ -3,10 +3,10 @@ set -euo pipefail
 
 # Ставит PAM-хук: успешный SSH-вход отправляет алерт в Telegram
 # через тот же Cloudflare Worker, что и мониторинг.
-# Запуск: sudo bash ssh-notify-setup.sh
+# Запуск: sudo bash scripts/ssh-notify-setup.sh
 
 if [[ $EUID -ne 0 ]]; then
-  echo "Нужны права root: sudo bash ssh-notify-setup.sh" >&2
+  echo "Нужны права root: sudo bash scripts/ssh-notify-setup.sh" >&2
   exit 1
 fi
 

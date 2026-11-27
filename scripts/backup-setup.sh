@@ -2,10 +2,10 @@
 set -euo pipefail
 
 # Устанавливает ежедневный бэкап топа и утилиту восстановления.
-# Запуск: sudo bash backup-setup.sh
+# Запуск: sudo bash scripts/backup-setup.sh
 
 if [[ $EUID -ne 0 ]]; then
-  echo "Нужны права root: sudo bash backup-setup.sh" >&2
+  echo "Нужны права root: sudo bash scripts/backup-setup.sh" >&2
   exit 1
 fi
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Восстановлениеscores.json из архива, созданного backup.sh.
+# Восстановление scores.json из архива, созданного backup.sh.
 # Перед заменой текущий scores.json копируется с суффиксом before-restore.
 
 DATA_DIR="${NEON_DATA_DIR:-/var/lib/neon-tetris}"

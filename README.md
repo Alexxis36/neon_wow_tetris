@@ -120,18 +120,18 @@ http://localhost:8000
 На сервере достаточно одного скрипта — он поставит nginx, скачает репозиторий и настроит сайт по IP:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Alexxis36/neon_wow_tetris/main/deploy.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/Alexxis36/neon_wow_tetris/main/scripts/deploy.sh | sudo bash
 ```
 
-Или, если ты уже скопировал `deploy.sh` на сервер:
+Или, если ты уже скопировал репозиторий на сервер:
 
 ```bash
-sudo bash deploy.sh
+sudo bash scripts/deploy.sh
 ```
 
 После завершения игра будет доступна по `http://<IP_СЕРВЕРА>`. Не забудь открыть порт **80** в настройках провайдера / firewall. Повторный запуск скрипта обновляет игру из GitHub (`git pull`).
 
-Скрипт также ставит маленький Node.js API (через `leaderboard.sh`), который хранит общий топ игроков в `/var/lib/neon-tetris/scores.json`. API доступен только локально и проксируется nginx по `/api/`.
+Скрипт также ставит маленький Node.js API (через `scripts/leaderboard.sh`), который хранит общий топ игроков в `/var/lib/neon-tetris/scores.json`. API доступен только локально и проксируется nginx по `/api/`.
 
 Рекорд защищён от прямой накрутки: перед каждой партией клиент получает одноразовый подписанный токен с серверным временем и seed для 7-bag; сервер проверяет подпись, лимиты запросов, повторное использование токена и правдоподобие очков по времени партии, уровню и линиям. Секретный ключ лежит в `/var/lib/neon-tetris/session-secret.key` с режимом `600`.
 
@@ -140,22 +140,22 @@ sudo bash deploy.sh
 Домен не нужен: с 2026 года Let’s Encrypt выдаёт сертификаты на IP-адреса. Они короткоживущие (6 дней), поэтому скрипт ставит systemd-таймер и обновляет сертификат автоматически дважды в день.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Alexxis36/neon_wow_tetris/main/https.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/Alexxis36/neon_wow_tetris/main/scripts/https.sh | sudo bash
 ```
 
-Или, если файл уже на сервере:
+Или, если репозиторий уже на сервере:
 
 ```bash
-sudo bash https.sh
+sudo bash scripts/https.sh
 ```
 
-После этого игра откроется по `https://<IP_СЕРВЕРА>`, а HTTP будет Redirect на HTTPS. Скрипт `deploy.sh` больше не перезаписывает HTTPS-конфиг, если сертификат уже есть — обновления игры можно запускать как раньше.
+После этого игра откроется по `https://<IP_СЕРВЕРА>`, а HTTP будет Redirect на HTTPS. Скрипт `scripts/deploy.sh` больше не перезаписывает HTTPS-конфиг, если сертификат уже есть — обновления игры можно запускать как раньше.
 
 > Если IP у провайдера динамический и изменится, сертификат нужно будет выпустить заново.
 
 ### Бэкапы топа
 
-`backup-setup.sh` ставит ежедневный бэкап в `/var/lib/neon-tetris/backups` (по умолчанию в 03:17 UTC). Архив `tar.gz` содержит `scores.json` и `used-tokens.json`; архивы старше 30 дней удаляются. Секретный ключ сессий в бэкап не попадает.
+`scripts/backup-setup.sh` ставит ежедневный бэкап в `/var/lib/neon-tetris/backups` (по умолчанию в 03:17 UTC). Архив `tar.gz` содержит `scores.json` и `used-tokens.json`; архивы старше 30 дней удаляются. Секретный ключ сессий в бэкап не попадает.
 
 ```bash
 sudo /usr/local/bin/neon-backup                         # сделать бэкап вручную
@@ -167,7 +167,7 @@ sudo /usr/local/bin/neon-restore-backup /var/lib/neon-tetris/backups/neon-tetris
 
 ### Уведомления об SSH-входах
 
-`ssh-notify-setup.sh` добавляет в `/etc/pam.d/sshd` PAM-хук `pam_exec.so type=open_session`. При каждом **успешном** SSH-входе (включая `ssh root@IP 'команда'`, `scp` и `sftp`) в Telegram приходит сообщение с пользователем, IP, TTY и временем. Ошибки отправки никогда не блокируют вход.
+`scripts/ssh-notify-setup.sh` добавляет в `/etc/pam.d/sshd` PAM-хук `pam_exec.so type=open_session`. При каждом **успешном** SSH-входе (включая `ssh root@IP 'команда'`, `scp` и `sftp`) в Telegram приходит сообщение с пользователем, IP, TTY и временем. Ошибки отправки никогда не блокируют вход.
 
 Используются те же переменные `TELEGRAM_RELAY_URL`, `TELEGRAM_RELAY_SECRET` и `TELEGRAM_CHAT_ID` из `/etc/neon-tetris/monitor.env`, что и для алертов мониторинга.
 
@@ -175,7 +175,7 @@ sudo /usr/local/bin/neon-restore-backup /var/lib/neon-tetris/backups/neon-tetris
 
 ### Мониторинг сервера
 
-`monitor-setup.sh` ставит проверку каждые 6 часов и немедленный alert при падении `nginx`, API топа или сервиса продления сертификата. Проверяются: ответ сайта, `/api/health`, активность сервисов, срок сертификата (предупреждение за 2 дня до окончания) и свежесть бэкапа топа (если старше 48 часов). Повторные алерты по одной и той же проблеме приходят не чаще раза в сутки.
+`scripts/monitor-setup.sh` ставит проверку каждые 6 часов и немедленный alert при падении `nginx`, API топа или сервиса продления сертификата. Проверяются: ответ сайта, `/api/health`, активность сервисов, срок сертификата (предупреждение за 2 дня до окончания) и свежесть бэкапа топа (если старше 48 часов). Повторные алерты по одной и той же проблеме приходят не чаще раза в сутки.
 
 Чтобы получать уведомления в Telegram, заполни `/etc/neon-tetris/monitor.env`.
 
@@ -188,10 +188,10 @@ sudo chmod 600 /etc/neon-tetris/monitor.env
 sudo systemctl restart neon-monitor.service
 ```
 
-**Если сервер в РФ и Telegram API заблокирован**, используй Cloudflare Worker из `telegram-relay-worker.js`:
+**Если сервер в РФ и Telegram API заблокирован**, используй Cloudflare Worker из `integrations/telegram-relay-worker.js`:
 
 1. Cloudflare Dashboard → **Workers & Pages** → **Create Worker**.
-2. Вставь код из `telegram-relay-worker.js` и нажми **Deploy**.
+2. Вставь код из `integrations/telegram-relay-worker.js` и нажми **Deploy**.
 3. В **Settings → Variables** добавь два секрета:
    - `TELEGRAM_BOT_TOKEN` — токен от `@BotFather`;
    - `TELEGRAM_RELAY_SECRET` — случайная строка, например `openssl rand -hex 24`.
@@ -214,25 +214,29 @@ sudo systemctl start neon-monitor.service
 
 ```text
 .
-├── index.html   # разметка интерфейса
-├── styles.css   # неоновые стили, панели, popup-ы, переключатели
-├── game.js        # игровая логика, WebAudio, localStorage, котик
-├── server.js      # API общего топа (только на сервере)
-├── README.md      # этот файл
-├── LICENSE        # лицензия MIT
-├── deploy.sh      # автоустановка на VPS Ubuntu + nginx
-├── leaderboard.sh # установка API топа + systemd-сервис
-├── monitor.sh     # проверка сайта, API, сервисов и сертификата
-├── monitor-setup.sh # установка мониторинга + systemd-таймер
-├── backup.sh      # ежедневный бэкап scores.json
-├── backup-setup.sh # установка таймера бэкапов и утилиты восстановления
-├── restore-backup.sh # восстановление топа из архива
-├── ssh-login-notify.sh # PAM-хук уведомления об SSH-входе
-├── ssh-notify-setup.sh # установка PAM-хука
-├── telegram-relay-worker.js # Cloudflare Worker для алертов, если Telegram заблокирован
-├── https.sh       # сертификат Let's Encrypt по IP + автопродление
-├── .gitattributes # принудительно LF для .sh
-└── .gitignore     # исключения для GitHub
+├── index.html            # разметка; остаётся корнем сайта для nginx
+├── README.md             # этот файл
+├── LICENSE               # лицензия MIT
+├── .gitattributes        # принудительно LF для .sh
+├── .gitignore            # исключения для GitHub
+├── assets/               # клиентская часть
+│   ├── styles.css        # неоновые стили, панели, popup-ы
+│   └── game.js           # логика, WebAudio, localStorage, котик
+├── server/               # серверная часть
+│   └── server.js         # API общего топа
+├── integrations/         # внешние интеграции
+│   └── telegram-relay-worker.js # Cloudflare Worker для алертов
+└── scripts/              # установка и эксплуатация
+    ├── deploy.sh         # автоустановка на VPS Ubuntu + nginx
+    ├── https.sh          # Let's Encrypt по IP + автопродление
+    ├── leaderboard.sh    # установка API топа + systemd-сервис
+    ├── monitor.sh        # проверка сайта, API, сервисов, сертификата и бэкапа
+    ├── monitor-setup.sh  # systemd-таймер мониторинга
+    ├── backup.sh         # ежедневный бэкап scores.json
+    ├── backup-setup.sh   # таймер бэкапов
+    ├── restore-backup.sh # восстановление топа из архива
+    ├── ssh-login-notify.sh # PAM-хук уведомления об SSH-входе
+    └── ssh-notify-setup.sh # установка PAM-хука
 ```
 
 ---
@@ -253,7 +257,7 @@ sudo systemctl start neon-monitor.service
 
 - адаптивная музыка без перкуссии: новые слои с ростом уровня;
 - узоры на фигурах для дальтонизма и режим «меньше анимаций»;
-- разбиение `game.js` на модули и тесты на 7-bag / SRS / очки.
+- разбиение `assets/game.js` на модули и тесты на 7-bag / SRS / очки.
 
 ---
 

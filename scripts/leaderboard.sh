@@ -2,14 +2,14 @@
 set -euo pipefail
 
 # Устанавливает API общего топа для NEON TETRIS. Нужен только на сервере.
-# Запуск: sudo bash leaderboard.sh
+# Запуск: sudo bash scripts/leaderboard.sh
 
 WEB_ROOT="/var/www/neon_wow_tetris"
 DATA_DIR="/var/lib/neon-tetris"
 SERVICE="neon-tetris-api"
 
 if [[ $EUID -ne 0 ]]; then
-  echo "Нужны права root: sudo bash leaderboard.sh" >&2
+  echo "Нужны права root: sudo bash scripts/leaderboard.sh" >&2
   exit 1
 fi
 
@@ -35,7 +35,7 @@ Group=www-data
 WorkingDirectory=$WEB_ROOT
 Environment=PORT=3000
 Environment=DATA_FILE=$DATA_DIR/scores.json
-ExecStart=/usr/bin/node $WEB_ROOT/server.js
+ExecStart=/usr/bin/node $WEB_ROOT/server/server.js
 Restart=always
 RestartSec=2
 

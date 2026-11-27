@@ -3,7 +3,7 @@ set -euo pipefail
 
 # HTTPS для NEON TETRIS прямо по IP через Let's Encrypt.
 # С 2026 года Let's Encrypt выдаёт IP-сертификаты (только профиль shortlived, 6 дней).
-# Запуск: sudo bash https.sh
+# Запуск: sudo bash scripts/https.sh
 
 WEB_ROOT="/var/www/neon_wow_tetris"
 SITE_NAME="neon_wow_tetris"
@@ -11,7 +11,7 @@ CERTBOT_DIR="/opt/certbot"
 CERTBOT_BIN="$CERTBOT_DIR/bin/certbot"
 
 if [[ $EUID -ne 0 ]]; then
-  echo "Нужны права root: sudo bash https.sh" >&2
+  echo "Нужны права root: sudo bash scripts/https.sh" >&2
   exit 1
 fi
 
@@ -35,9 +35,9 @@ chown -R root:root "$WEB_ROOT/.well-known"
 find "$WEB_ROOT/.well-known" -type d -exec chmod 755 {} +
 find "$WEB_ROOT/.well-known" -type f -exec chmod 644 {} +
 
-if [[ -f "$WEB_ROOT/leaderboard.sh" ]]; then
+if [[ -f "$WEB_ROOT/scripts/leaderboard.sh" ]]; then
   echo "==> Настраиваем API общего топа"
-  bash "$WEB_ROOT/leaderboard.sh"
+  bash "$WEB_ROOT/scripts/leaderboard.sh"
 fi
 
 # Временно оставляем только HTTP и явно отдаём папку challenge.
@@ -190,19 +190,19 @@ EOF
 nginx -t
 systemctl reload nginx
 
-if [[ -f "$WEB_ROOT/backup-setup.sh" ]]; then
+if [[ -f "$WEB_ROOT/scripts/backup-setup.sh" ]]; then
   echo "==> Настраиваем бэкапы топа"
-  bash "$WEB_ROOT/backup-setup.sh"
+  bash "$WEB_ROOT/scripts/backup-setup.sh"
 fi
 
-if [[ -f "$WEB_ROOT/monitor-setup.sh" ]]; then
+if [[ -f "$WEB_ROOT/scripts/monitor-setup.sh" ]]; then
   echo "==> Настраиваем мониторинг сервера"
-  bash "$WEB_ROOT/monitor-setup.sh"
+  bash "$WEB_ROOT/scripts/monitor-setup.sh"
 fi
 
-if [[ -f "$WEB_ROOT/ssh-notify-setup.sh" ]]; then
+if [[ -f "$WEB_ROOT/scripts/ssh-notify-setup.sh" ]]; then
   echo "==> Настраиваем уведомления об SSH-входах"
-  bash "$WEB_ROOT/ssh-notify-setup.sh"
+  bash "$WEB_ROOT/scripts/ssh-notify-setup.sh"
 fi
 
 echo "==> Открываем 443-й порт в ufw, если он включён"

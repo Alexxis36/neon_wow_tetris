@@ -3,10 +3,10 @@ set -euo pipefail
 
 # Устанавливает мониторинг NEON TETRIS: проверки каждые 6 часов + оповещения
 # при падении nginx, API топа и сервиса продления сертификата.
-# Запуск: sudo bash monitor-setup.sh
+# Запуск: sudo bash scripts/monitor-setup.sh
 
 if [[ $EUID -ne 0 ]]; then
-  echo "Нужны права root: sudo bash monitor-setup.sh" >&2
+  echo "Нужны права root: sudo bash scripts/monitor-setup.sh" >&2
   exit 1
 fi
 
@@ -25,7 +25,7 @@ mkdir -p "$CONFIG_DIR"
 if [[ ! -f "$ENV_FILE" ]]; then
   cat > "$ENV_FILE" <<EOF
 # Уведомления. Если Telegram недоступен с сервера, используй Cloudflare Worker
-# (файл telegram-relay-worker.js из репозитория) и заполни пару RELAY-переменных.
+# (файл integrations/telegram-relay-worker.js из репозитория) и заполни пару RELAY-переменных.
 # TELEGRAM_CHAT_ID=123456789
 #
 # Вариант A — прямая отправка, если Telegram открывается с VPS:
