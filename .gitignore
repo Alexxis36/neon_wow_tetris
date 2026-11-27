@@ -1,0 +1,10 @@
+# OS / редакторы
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+
+# Временные отладочные файлы и логи
+_debug*
+*.log

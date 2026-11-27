@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#070616">
+  <title>NEON TETRIS — неоновый тетрис</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="bg-glow bg-glow--one"></div>
+  <div class="bg-glow bg-glow--two"></div>
+  <div class="scanlines"></div>
+
+  <div class="app">
+    <header class="header">
+      <div class="logo">
+        <span class="logo__neon">NEON</span><span class="logo__tetris">TETRIS</span>
+      </div>
+      <p class="tagline">Собери линию. Поймай ритм. Светись.</p>
+      <button class="sound-toggle" id="sound" type="button" aria-label="Выключить звук" title="Звук включён">
+        <span id="sound-icon" aria-hidden="true">♪</span>
+      </button>
+    </header>
+
+    <main class="game">
+      <aside class="panel panel--left">
+        <section class="block">
+          <h2 class="block__title">ХОЛД <span class="key">C</span></h2>
+          <div class="preview-box preview-box--hold">
+            <canvas id="hold" width="160" height="76"></canvas>
+          </div>
+        </section>
+
+        <section class="block stats">
+          <div class="stat stat--record"><span class="stat__label">РЕКОРД</span><span class="stat__value" id="best-score">0</span></div>
+          <div class="stat"><span class="stat__label">ОЧКИ</span><span class="stat__value" id="score">0</span></div>
+          <div class="stat"><span class="stat__label">УРОВЕНЬ</span><span class="stat__value" id="level">1</span></div>
+          <div class="stat"><span class="stat__label">ЛИНИИ</span><span class="stat__value" id="lines">0</span></div>
+          <div class="stat"><span class="stat__label">КОМБО</span><span class="stat__value" id="combo">—</span></div>
+        </section>
+
+        <section class="block volume-block">
+          <h2 class="block__title">ГРОМКОСТЬ</h2>
+          <label class="volume-row">
+            <span>МУЗЫКА</span>
+            <input type="range" id="music-volume" min="0" max="100" value="55">
+            <output id="music-volume-value">55%</output>
+          </label>
+          <label class="volume-row">
+            <span>ЭФФЕКТЫ</span>
+            <input type="range" id="sfx-volume" min="0" max="100" value="75">
+            <output id="sfx-volume-value">75%</output>
+          </label>
+        </section>
+
+        <section class="block settings-block">
+          <h2 class="block__title">НАСТРОЙКИ</h2>
+          <div class="setting-row start-level-row" id="start-level-wrap">
+            <span id="start-level-label">СТАРТ УРОВЕНЬ</span>
+            <div class="select">
+              <button class="select__trigger" id="start-level" type="button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="start-level-label start-level-value">
+                <span id="start-level-value">1</span>
+                <span class="select__chevron" aria-hidden="true">▾</span>
+              </button>
+              <div class="select__menu" id="start-level-menu" role="listbox" aria-labelledby="start-level-label">
+                <button class="select__option" type="button" role="option" data-level="1" aria-selected="true">1</button>
+                <button class="select__option" type="button" role="option" data-level="2" aria-selected="false">2</button>
+                <button class="select__option" type="button" role="option" data-level="3" aria-selected="false">3</button>
+                <button class="select__option" type="button" role="option" data-level="4" aria-selected="false">4</button>
+                <button class="select__option" type="button" role="option" data-level="5" aria-selected="false">5</button>
+                <button class="select__option" type="button" role="option" data-level="6" aria-selected="false">6</button>
+                <button class="select__option" type="button" role="option" data-level="7" aria-selected="false">7</button>
+                <button class="select__option" type="button" role="option" data-level="8" aria-selected="false">8</button>
+                <button class="select__option" type="button" role="option" data-level="9" aria-selected="false">9</button>
+                <button class="select__option" type="button" role="option" data-level="10" aria-selected="false">10</button>
+              </div>
+            </div>
+          </div>
+          <label class="setting-row setting-row--check">
+            <span>ПРИЗРАК ФИГУРЫ</span>
+            <input class="neon-switch" type="checkbox" id="ghost-toggle" role="switch" checked>
+          </label>
+        </section>
+      </aside>
+
+      <div class="board-wrap">
+        <div class="board-frame">
+          <canvas id="board" width="300" height="600" aria-label="Игровое поле тетриса"></canvas>
+          <div class="combo-popup" id="combo-popup" aria-live="polite"></div>
+          <div class="overlay" id="overlay">
+            <div class="overlay__card">
+              <div class="overlay__eyebrow" id="overlay-eyebrow">ARCADE MODE</div>
+              <h2 class="overlay__title" id="overlay-title">NEON TETRIS</h2>
+              <div class="overlay__text" id="overlay-text">Управляй стрелками.<br>Собирай горизонтальные линии.</div>
+              <button class="start-btn" id="start-btn" type="button">НАЧАТЬ ИГРУ</button>
+              <div class="overlay__hint" id="overlay-hint">Enter — старт · P — пауза</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <aside class="panel panel--right">
+        <section class="block">
+          <h2 class="block__title">ДАЛЬШЕ <span class="key">3</span></h2>
+          <div class="preview-box preview-box--next">
+            <canvas id="next" width="160" height="228"></canvas>
+          </div>
+        </section>
+
+        <section class="block controls">
+          <h2 class="block__title">УПРАВЛЕНИЕ</h2>
+          <ul class="keys">
+            <li><span>← →</span> движение</li>
+            <li><span>↓</span> мягкое падение</li>
+            <li><span>↑ / X</span> поворот ↻</li>
+            <li><span>Z</span> поворот ↺</li>
+            <li><span>ПРОБЕЛ</span> жёсткое падение</li>
+            <li><span>C</span> удержание</li>
+            <li><span>P</span> пауза</li>
+            <li><span>R</span> рестарт</li>
+          </ul>
+        </section>
+      </aside>
+    </main>
+
+    <div class="touch" aria-label="Сенсорное управление">
+      <button class="touch__btn" data-action="left" aria-label="Влево">◀</button>
+      <button class="touch__btn" data-action="rotate" aria-label="Поворот">⟳</button>
+      <button class="touch__btn" data-action="right" aria-label="Вправо">▶</button>
+      <button class="touch__btn" data-action="down" aria-label="Вниз">▼</button>
+      <button class="touch__btn touch__btn--wide" data-action="hardDrop" aria-label="Жёсткое падение">DROP</button>
+      <button class="touch__btn touch__btn--wide" data-action="hold" aria-label="Удержание">HOLD</button>
+    </div>
+
+    <div class="cat-zone" aria-label="Пиксельный котик наблюдает за игрой">
+      <canvas id="cat" width="240" height="72" title="Нажми — котик мяукнет" aria-label="Котик, нажми чтобы он мяукнул"></canvas>
+    </div>
+
+    <footer class="footer">СДЕЛАНО С СВЕТОМ ✦ 2026</footer>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
