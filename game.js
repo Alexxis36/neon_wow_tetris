@@ -222,6 +222,9 @@
   let lockTimer = 0;
   let lockResets = 0;
   let groundLockTotal = 0;
+  let onlineSession = null;
+  let gameRandom = Math.random;
+  let starting = false;
   let softDropping = false;
   let soundOn = settings.soundOn;
   let musicVolume = settings.music / 100;
@@ -252,6 +255,18 @@
   if (settings.playerName) loadLeaderboard(); else openNameGate();
 
   // ---------- Утилиты ----------
+  // Детерминированный PRNG для 7-bag: seed приходит от сервера вместе с токеном партии.
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
   const emptyBoard = () => Array.from({ length: ROWS }, () => Array(COLS).fill(null));
   const cloneMatrix = (m) => m.map(row => [...row]);
   const formatTime = (sec) => {
@@ -283,7 +298,7 @@
   function refillBag() {
     bag = [...TYPES];
     for (let i = bag.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
+      const j = Math.floor(gameRandom() * (i + 1));
       [bag[i], bag[j]] = [bag[j], bag[i]];
     }
   }
@@ -590,13 +605,33 @@
     }
   }
 
+  async function requestSession() {
+    const res = await fetch('/api/session', { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (!data || typeof data.token !== 'string') throw new Error('bad session');
+    return data;
+  }
+
   async function submitScore() {
     if (!settings.playerName || score <= 0) return;
+    const session = onlineSession;
+    onlineSession = null; // токен одноразовый — больше его не используем
+    if (!session) {
+      loadLeaderboard();
+      return;
+    }
     try {
       const res = await fetch('/api/scores', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: settings.playerName, score })
+        body: JSON.stringify({
+          name: settings.playerName,
+          score,
+          level,
+          lines,
+          token: session.token
+        })
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
@@ -722,8 +757,21 @@
     drawPreview(nextCtx, nextCanvas, queue, 3);
   }
 
-  function startGame() {
-    if (nameGateOpen()) return;
+  async function startGame() {
+    if (nameGateOpen() || starting) return;
+    starting = true;
+    try {
+      onlineSession = await requestSession();
+    } catch (_) {
+      onlineSession = null;
+    } finally {
+      starting = false;
+    }
+
+    gameRandom = onlineSession && Number.isFinite(onlineSession.seed)
+      ? mulberry32(onlineSession.seed >>> 0)
+      : Math.random;
+
     board = emptyBoard();
     bag = [];
     queue = [];
