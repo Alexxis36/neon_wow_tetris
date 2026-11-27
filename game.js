@@ -109,6 +109,7 @@
   const overlayText = document.getElementById('overlay-text');
   const overlayHint = document.getElementById('overlay-hint');
   const startBtn = document.getElementById('start-btn');
+  const pauseBtn = document.getElementById('pause-btn');
   const soundBtn = document.getElementById('sound');
   const soundIcon = document.getElementById('sound-icon');
   const musicVolumeInput = document.getElementById('music-volume');
@@ -137,6 +138,13 @@
     soundBtn.setAttribute('aria-label', soundOn ? 'Выключить звук' : 'Включить звук');
     soundBtn.title = soundOn ? 'Звук включён' : 'Звук выключен';
     soundIcon.textContent = soundOn ? '♪' : '✕';
+  }
+
+  function syncPauseButton() {
+    const paused = state === 'paused';
+    pauseBtn.textContent = paused ? '▶' : 'II';
+    pauseBtn.setAttribute('aria-label', paused ? 'Продолжить игру' : 'Пауза');
+    pauseBtn.title = paused ? 'Продолжить' : 'Пауза';
   }
 
   function renderStartLevel(value) {
@@ -228,6 +236,7 @@
   ghostToggle.checked = settings.ghost;
   syncGhostToggle();
   syncSoundButton();
+  syncPauseButton();
 
   // ---------- Утилиты ----------
   const emptyBoard = () => Array.from({ length: ROWS }, () => Array(COLS).fill(null));
@@ -612,6 +621,7 @@
     spawnNext();
     drawPreview(holdCtx, holdCanvas, [], 1);
     state = 'playing';
+    syncPauseButton();
     hideOverlay();
     updateUI();
     lastTime = performance.now();
@@ -620,6 +630,7 @@
 
   function gameOver() {
     state = 'over';
+    syncPauseButton();
     fallAnim = null;
     releaseAllActions();
     hideComboPopup();
@@ -1166,11 +1177,13 @@
   function togglePause() {
     if (state === 'playing') {
       state = 'paused';
+      syncPauseButton();
       releaseAllActions();
       musicStop();
       showOverlay('paused');
     } else if (state === 'paused') {
       state = 'playing';
+      syncPauseButton();
       hideOverlay();
       lastTime = performance.now();
       musicStart();
@@ -1198,6 +1211,7 @@
       case 'rotate': rotate(1); break;
       case 'hardDrop': hardDrop(); break;
       case 'hold': holdPiece(); break;
+      case 'pause': togglePause(); break;
     }
   }
 
