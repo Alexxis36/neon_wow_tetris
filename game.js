@@ -1522,6 +1522,13 @@
     if (state === 'playing') togglePause();
   });
 
+  // На телефоне blur часто не приходит: вкладка уходит в фон через visibilitychange.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) return;
+    releaseAllActions();
+    if (state === 'playing') togglePause();
+  });
+
   startBtn.addEventListener('click', () => {
     if (state === 'paused') togglePause(); else startGame();
   });
