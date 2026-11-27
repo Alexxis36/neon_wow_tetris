@@ -19,7 +19,7 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y nginx git curl
 
 echo "==> Клонируем репозиторий в $WEB_ROOT"
 # Файлы принадлежат www-data, поэтому git как root требует явного trusted-каталога.
-git config --global --add safe.directory "$WEB_ROOT" || true
+git config --global --replace-all safe.directory "$WEB_ROOT" || true
 if [[ -e "$WEB_ROOT" ]]; then
   if [[ -d "$WEB_ROOT/.git" ]]; then
     git -C "$WEB_ROOT" pull --ff-only
@@ -31,8 +31,10 @@ else
   git clone "$REPO_URL" "$WEB_ROOT"
 fi
 
-chown -R www-data:www-data "$WEB_ROOT"
-chmod -R 755 "$WEB_ROOT"
+# Владелец — root: nginx всё равно читает файлы по world-read, а git не ругается на права.
+chown -R root:root "$WEB_ROOT"
+find "$WEB_ROOT" -type d -exec chmod 755 {} +
+find "$WEB_ROOT" -type f -exec chmod 644 {} +
 
 echo "==> Пишем конфиг nginx"
 cat > "/etc/nginx/sites-available/$SITE_NAME" <<EOF
