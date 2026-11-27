@@ -1,6 +1,12 @@
 ﻿(() => {
   'use strict';
 
+  // Режим встроенного просмотра: страница профиля грузит игру в iframe
+  // и запускает реплей через postMessage, минуя меню и имя игрока.
+  const urlParams = new URLSearchParams(window.location.search);
+  const embedMode = urlParams.get('embed') === '1';
+  if (embedMode) document.body.classList.add('is-embed');
+
   // ---------- Константы ----------
   const COLS = 10;
   const ROWS = 20;
@@ -69,7 +75,7 @@
   const DEFAULT_SETTINGS = {
     bestScore: 0, bestLines: 0, bestLevel: 1,
     music: 55, sfx: 75, soundOn: true, startLevel: 1, ghost: true, playerName: '',
-    profiles: {}
+    profiles: {}, lastReplayCode: '', replays: []
   };
 
   const clampInt = (value, min, max, fallback) => {
@@ -95,6 +101,16 @@
     return out;
   }
 
+  function cleanReplays(raw) {
+    if (!Array.isArray(raw)) return [];
+    return raw.slice(0, 5).map(item => ({
+      code: typeof item && typeof item.code === 'string' && item.code.length <= 32768 ? item.code : '',
+      score: clampInt(item && item.score, 0, Number.MAX_SAFE_INTEGER, 0),
+      lines: clampInt(item && item.lines, 0, Number.MAX_SAFE_INTEGER, 0),
+      date: item && typeof item.date === 'string' && Number.isFinite(Date.parse(item.date)) ? item.date : ''
+    })).filter(item => item.code);
+  }
+
   function loadSettings() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -110,7 +126,9 @@
         startLevel: clampInt(p.startLevel, 1, 10, 1),
         ghost: p.ghost !== false,
         playerName: typeof p.playerName === 'string' ? p.playerName.slice(0, 16) : '',
-        profiles: cleanProfiles(p.profiles)
+        profiles: cleanProfiles(p.profiles),
+        lastReplayCode: typeof p.lastReplayCode === 'string' && p.lastReplayCode.length <= 32768 ? p.lastReplayCode : '',
+        replays: cleanReplays(p.replays)
       };
     } catch (_) {
       return { ...DEFAULT_SETTINGS };
@@ -157,9 +175,11 @@
   const nameInput = document.getElementById('player-name');
   const changeNameBtn = document.getElementById('change-name');
   const playerLabel = document.getElementById('player-label');
+  // Профиль, топ и ввод реплея живут на отдельной странице — эти узлы
+  // могут отсутствовать, поэтому все обращения к ним ниже guarded.
   const leaderboardEl = document.getElementById('leaderboard');
   const leaderboardRangeEl = document.getElementById('leaderboard-range');
-  const rangeTabs = [...leaderboardRangeEl.querySelectorAll('.range-tab')];
+  const rangeTabs = leaderboardRangeEl ? [...leaderboardRangeEl.querySelectorAll('.range-tab')] : [];
   const profileGamesEl = document.getElementById('profile-games');
   const profileLinesEl = document.getElementById('profile-lines');
   const profileComboEl = document.getElementById('profile-combo');
@@ -291,6 +311,12 @@
   let catBlink = 0, catBlinkIn = 3, catHappy = 0;
   let lastTime = performance.now();
 
+  if (embedMode) {
+    // В iframe реплея имя не спрашиваем: партия не идёт в общий топ.
+    if (!settings.playerName) settings.playerName = 'Гость';
+    nameGate.classList.add('is-hidden');
+  }
+
   musicVolumeInput.value = settings.music;
   sfxVolumeInput.value = settings.sfx;
   musicVolumeValue.textContent = `${settings.music}%`;
@@ -302,7 +328,14 @@
   syncPauseButton();
   syncPlayerLabel();
   renderProfile();
-  if (settings.playerName) loadLeaderboard(); else openNameGate();
+  if (embedMode) {
+    showOverlay('embed-wait');
+    setupEmbedMessaging();
+  } else if (settings.playerName) {
+    loadLeaderboard();
+  } else {
+    openNameGate();
+  }
 
   // ---------- Утилиты ----------
   // Детерминированный PRNG для 7-bag: seed приходит от сервера вместе с токеном партии.
@@ -729,6 +762,7 @@
   }
 
   function renderProfile() {
+    if (!profileGamesEl) return;
     const p = getProfile();
     profileGamesEl.textContent = p ? p.games.toLocaleString('ru-RU') : '—';
     profileLinesEl.textContent = p ? p.lines.toLocaleString('ru-RU') : '—';
@@ -808,6 +842,7 @@
   }
 
   async function loadLeaderboard() {
+    if (!leaderboardEl) return;
     try {
       const res = await fetch(`/api/scores?range=${encodeURIComponent(leaderboardRange)}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -832,10 +867,12 @@
     loadLeaderboard();
   }
 
-  leaderboardRangeEl.addEventListener('click', (e) => {
-    const tab = e.target.closest('.range-tab');
-    if (tab) setLeaderboardRange(tab.dataset.range);
-  });
+  if (leaderboardRangeEl) {
+    leaderboardRangeEl.addEventListener('click', (e) => {
+      const tab = e.target.closest('.range-tab');
+      if (tab) setLeaderboardRange(tab.dataset.range);
+    });
+  }
 
   async function requestSession() {
     const res = await fetch('/api/session', { cache: 'no-store' });
@@ -874,7 +911,7 @@
     }
   }
 
-  nameForm.addEventListener('submit', (e) => {
+  if (nameForm) nameForm.addEventListener('submit', (e) => {
     e.preventDefault();
     const name = cleanPlayerName(nameInput.value);
     if (!name) {
@@ -890,7 +927,7 @@
     if (state === 'over' && score > 0) submitScore();
   });
 
-  changeNameBtn.addEventListener('click', openNameGate);
+  if (changeNameBtn) changeNameBtn.addEventListener('click', openNameGate);
 
   // ---------- Игра ----------
   function updateRecord() {
@@ -1000,7 +1037,8 @@
   }
 
   async function startGame() {
-    if (nameGateOpen() || starting) return;
+    // iframe нужен только для просмотра реплеев, не для новой партии.
+    if (embedMode || nameGateOpen() || starting) return;
     starting = true;
     try {
       onlineSession = await requestSession();
@@ -1023,7 +1061,7 @@
     simTick = 0;
     simAcc = 0;
     startLevelAtStart = settings.startLevel;
-    replayBadge.classList.add('is-hidden');
+    if (replayBadge) replayBadge.classList.add('is-hidden');
 
     board = emptyBoard();
     bag = [];
@@ -1064,17 +1102,28 @@
     releaseAllActions();
     hideComboPopup();
     musicStop();
-    replayBadge.classList.add('is-hidden');
+    if (replayBadge) replayBadge.classList.add('is-hidden');
 
     if (replayMode) {
       replayMode = false;
       replayAgain = true;
+      notifyParent('replay-done', { code: currentReplayCode, stats: replayStats() });
       showOverlay('replay-over');
     } else {
       currentReplayCode = encodeReplay();
       lastReplayCode = currentReplayCode;
-      replayCopyBtn.disabled = false;
-      replayCopyBtn.textContent = 'КОПИРОВАТЬ ПОСЛ.';
+      settings.lastReplayCode = currentReplayCode;
+      settings.replays.unshift({
+        code: currentReplayCode,
+        score,
+        lines,
+        date: new Date().toISOString()
+      });
+      settings.replays = settings.replays.slice(0, 5);
+      if (replayCopyBtn) {
+        replayCopyBtn.disabled = false;
+        replayCopyBtn.textContent = 'КОПИРОВАТЬ ПОСЛ.';
+      }
       replayAgain = false;
       recordProfileResult();
       saveSettings();
@@ -1085,27 +1134,57 @@
   }
 
   // ---------- Просмотр реплеев ----------
+  // Игра в iframe не знает про кнопки страницы профиля: все события
+  // просмотра пересылаются родителю через postMessage.
+  function replayStats() {
+    return { score, lines, level, pieces, time: formatTime(gameTime), combo: maxCombo };
+  }
+
+  function notifyParent(type, payload = {}) {
+    if (!embedMode || window.parent === window) return;
+    try {
+      window.parent.postMessage({ source: 'neon-tetris', type, ...payload }, window.location.origin);
+    } catch (_) {}
+  }
+
+  function setupEmbedMessaging() {
+    window.addEventListener('message', (e) => {
+      if (e.origin !== window.location.origin) return;
+      const data = e.data;
+      if (!data || data.source !== 'neon-player') return;
+      if (data.type === 'replay') startReplay(data.code);
+      else if (data.type === 'stop') stopReplay();
+      else if (data.type === 'ping') notifyParent('ready');
+    });
+    notifyParent('ready');
+  }
+
   function startReplay(code) {
     const parsed = decodeReplay(code);
     if (!parsed) {
-      replayStatusEl.textContent = 'Неверный код реплея';
+      if (replayStatusEl) replayStatusEl.textContent = 'Неверный код реплея';
+      notifyParent('replay-error', { message: 'Неверный код реплея' });
       return false;
     }
     if (nameGateOpen()) {
-      replayStatusEl.textContent = 'Сначала введи имя';
+      if (replayStatusEl) replayStatusEl.textContent = 'Сначала введи имя';
+      notifyParent('replay-error', { message: 'Сначала введи имя' });
       return false;
     }
 
     const cleanCode = String(code).trim().replace(/\s+/g, '');
     releaseAllActions();
     musicStop();
-    replayCodeInput.value = cleanCode;
+    if (replayCodeInput) replayCodeInput.value = cleanCode;
     currentSeed = parsed.seed;
     startLevelAtStart = parsed.startLevel;
     gameRandom = mulberry32(currentSeed);
     currentReplayCode = cleanCode;
     lastReplayCode = cleanCode;
-    replayCopyBtn.disabled = false;
+    if (replayCopyBtn) {
+      replayCopyBtn.disabled = false;
+      replayCopyBtn.textContent = 'КОПИРОВАТЬ ПОСЛ.';
+    }
     replayEvents = parsed.events;
     replayIndex = 0;
     replayMode = true;
@@ -1142,8 +1221,9 @@
     pauseBtn.setAttribute('aria-label', 'Остановить реплей');
     pauseBtn.title = 'Остановить реплей';
     hideOverlay();
-    replayBadge.classList.remove('is-hidden');
-    replayStatusEl.textContent = `Реплей: ${parsed.events.length} действий`;
+    if (replayBadge) replayBadge.classList.remove('is-hidden');
+    if (replayStatusEl) replayStatusEl.textContent = `Реплей: ${parsed.events.length} действий`;
+    notifyParent('replay-started', { code: cleanCode, events: parsed.events.length });
     updateUI();
     lastTime = performance.now();
     musicStart();
@@ -1158,8 +1238,9 @@
     releaseAllActions();
     musicStop();
     hideComboPopup();
-    replayBadge.classList.add('is-hidden');
-    replayStatusEl.textContent = '';
+    if (replayBadge) replayBadge.classList.add('is-hidden');
+    if (replayStatusEl) replayStatusEl.textContent = '';
+    notifyParent('replay-stopped');
     board = emptyBoard();
     bag = [];
     queue = [];
@@ -1748,7 +1829,14 @@
 
   function showOverlay(kind) {
     overlay.classList.remove('is-hidden');
-    if (kind === 'start') {
+    startBtn.disabled = kind === 'embed-wait';
+    if (kind === 'embed-wait') {
+      overlayEyebrow.textContent = 'REPLAY PLAYER';
+      overlayTitle.textContent = 'РЕПЛЕЙ';
+      overlayText.innerHTML = 'Жду код из страницы профиля...';
+      startBtn.textContent = 'НАЧАТЬ ИГРУ';
+      overlayHint.textContent = 'Вернись в профиль и нажми «СМОТРЕТЬ»';
+    } else if (kind === 'start') {
       overlayEyebrow.textContent = 'ARCADE MODE';
       overlayTitle.textContent = 'NEON TETRIS';
       overlayText.innerHTML = 'Управляй стрелками.<br>Собирай горизонтальные линии.' +
@@ -1769,7 +1857,9 @@
         `<span class="overlay__record">Посмотрел: <b>${settings.playerName || '—'}</b></span>` +
         replayBlockHtml();
       startBtn.textContent = 'ПОВТОР РЕПЛЕЯ';
-      overlayHint.textContent = 'Enter — повтор · вставь другой код в блок РЕПЛЕЙ';
+      overlayHint.textContent = embedMode
+        ? 'Enter — повтор · Esc — выход в профиль'
+        : 'Enter — повтор · вставь другой код в блок РЕПЛЕЙ';
     } else {
       overlayEyebrow.textContent = 'GAME OVER';
       overlayTitle.textContent = 'КОНЕЦ ИГРЫ';
@@ -1778,7 +1868,7 @@
         `<span class="overlay__record">Лучший результат: <b>${bestScore.toLocaleString('ru-RU')}</b></span>` +
         replayBlockHtml();
       startBtn.textContent = 'ЕЩЁ РАЗ';
-      overlayHint.textContent = 'Enter — рестарт';
+      overlayHint.textContent = 'Enter — рестарт · реплей смотри в ПРОФИЛЕ';
     }
   }
 
@@ -1788,6 +1878,12 @@
     const btn = e.target.closest('[data-copy-replay]');
     if (btn) copyText(lastReplayCode || currentReplayCode, btn);
   });
+
+  function restart() {
+    if (state === 'paused') togglePause();
+    else if (state === 'over' && replayAgain) startReplay(lastReplayCode);
+    else startGame();
+  }
 
   function togglePause() {
     if (state === 'playing') {
@@ -1915,11 +2011,11 @@
 
     if (state !== 'playing') {
       if (e.code === 'Enter' || e.code === 'Space') {
-        if (state === 'paused') togglePause(); else if (!e.repeat) startGame();
+        if (!e.repeat) restart();
       } else if ((e.code === 'KeyP' || e.code === 'Escape') && state === 'paused') {
         togglePause();
       } else if (e.code === 'KeyR' && state !== 'start') {
-        startGame();
+        restart();
       }
       return;
     }
@@ -1962,7 +2058,8 @@
   window.addEventListener('blur', () => {
     releaseAllActions();
     if (state === 'playing') togglePause();
-    else if (state === 'replay') stopReplay();
+    // Клики по странице профиля забирают фокус у iframe — это не выход из реплея.
+    else if (state === 'replay' && !embedMode) stopReplay();
   });
 
   // На телефоне blur часто не приходит: вкладка уходит в фон через visibilitychange.
@@ -1973,38 +2070,40 @@
     else if (state === 'replay') stopReplay();
   });
 
-  startBtn.addEventListener('click', () => {
-    if (state === 'paused') togglePause();
-    else if (state === 'over' && replayAgain) startReplay(lastReplayCode);
-    else startGame();
-  });
+  startBtn.addEventListener('click', restart);
 
   pauseBtn.addEventListener('click', () => {
     if (state === 'replay') stopReplay(); else togglePause();
   });
 
-  replayBadge.addEventListener('click', stopReplay);
-  replayBadge.addEventListener('keydown', (e) => {
-    if (e.code === 'Enter' || e.code === 'Space') {
-      e.preventDefault();
-      stopReplay();
-    }
-  });
+  if (replayBadge) {
+    replayBadge.addEventListener('click', stopReplay);
+    replayBadge.addEventListener('keydown', (e) => {
+      if (e.code === 'Enter' || e.code === 'Space') {
+        e.preventDefault();
+        stopReplay();
+      }
+    });
+  }
 
-  replayWatchBtn.addEventListener('click', () => {
-    startReplay(replayCodeInput.value);
-  });
-
-  replayCodeInput.addEventListener('keydown', (e) => {
-    if (e.code === 'Enter') {
-      e.preventDefault();
+  if (replayWatchBtn && replayCodeInput) {
+    replayWatchBtn.addEventListener('click', () => {
       startReplay(replayCodeInput.value);
-    }
-  });
+    });
 
-  replayCopyBtn.addEventListener('click', () => {
-    if (lastReplayCode) copyText(lastReplayCode, replayCopyBtn);
-  });
+    replayCodeInput.addEventListener('keydown', (e) => {
+      if (e.code === 'Enter') {
+        e.preventDefault();
+        startReplay(replayCodeInput.value);
+      }
+    });
+  }
+
+  if (replayCopyBtn) {
+    replayCopyBtn.addEventListener('click', () => {
+      if (lastReplayCode) copyText(lastReplayCode, replayCopyBtn);
+    });
+  }
 
   soundBtn.addEventListener('click', () => {
     soundOn = !soundOn;
@@ -2013,7 +2112,7 @@
     saveSettings();
     if (soundOn) {
       ensureAudio();
-      if (state === 'playing') musicStart();
+      if (state === 'playing' || state === 'replay') musicStart();
       tone(660, 0.08, 'triangle', 0.02);
     } else {
       musicStop();
@@ -2083,6 +2182,21 @@
     showGhost = settings.ghost;
     syncGhostToggle();
     saveSettings();
+  });
+
+  // Имя можно сменить на странице профиля в другой вкладке — подхватываем его,
+  // чтобы последующее сохранение игры не перезаписало старое имя.
+  window.addEventListener('storage', (e) => {
+    if (e.key !== STORAGE_KEY || !e.newValue) return;
+    try {
+      const fresh = JSON.parse(e.newValue);
+      const name = cleanPlayerName(fresh.playerName);
+      if (!name || name === settings.playerName) return;
+      settings.playerName = name;
+      syncPlayerLabel();
+      renderProfile();
+      loadLeaderboard();
+    } catch (_) {}
   });
 
   window.addEventListener('pagehide', saveSettings);
@@ -2333,7 +2447,7 @@
   queue = [];
   holdType = null;
   score = 0; lines = 0; level = settings.startLevel; combo = 0;
-  showOverlay('start');
+  showOverlay(embedMode ? 'embed-wait' : 'start');
   updateUI();
   drawPreview(holdCtx, holdCanvas, [], 1);
   drawPreview(nextCtx, nextCanvas, [], 3);

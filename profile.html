@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#070616">
+  <title>NEON TETRIS — профиль и реплеи</title>
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="alternate icon" type="image/png" href="assets/favicon.png">
+  <link rel="apple-touch-icon" href="assets/favicon-180.png">
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <div class="bg-glow bg-glow--one"></div>
+  <div class="bg-glow bg-glow--two"></div>
+  <div class="scanlines"></div>
+
+  <div class="app profile-page">
+    <header class="header profile-header">
+      <div class="logo">
+        <span class="logo__neon">NEON</span><span class="logo__tetris">TETRIS</span>
+      </div>
+      <p class="tagline">ПРОФИЛЬ · ТОП · РЕПЛЕИ</p>
+      <a class="header-link" href="index.html">← К ИГРЕ</a>
+    </header>
+
+    <main class="profile-grid">
+      <div class="profile-side">
+        <section class="block profile-block">
+          <h2 class="block__title">ПРОФИЛЬ</h2>
+          <div class="stat stat--player">
+            <span class="stat__label">ИГРОК</span>
+            <span class="stat__value" id="profile-name">—</span>
+          </div>
+          <div class="profile-stats">
+            <div class="profile-stat"><span>ПАРТИЙ</span><b id="profile-games">0</b></div>
+            <div class="profile-stat"><span>ЛИНИЙ ВСЕГО</span><b id="profile-lines">0</b></div>
+            <div class="profile-stat"><span>ЛУЧШЕЕ КОМБО</span><b id="profile-combo">—</b></div>
+            <div class="profile-stat"><span>ЛУЧШИЙ СЧЁТ</span><b id="profile-best">0</b></div>
+            <div class="profile-stat profile-stat--wide"><span>ПОСЛЕДНЯЯ ИГРА</span><b id="profile-last">—</b></div>
+          </div>
+          <form class="profile-name-form" id="profile-name-form">
+            <input class="replay__input" id="profile-name-input" type="text" maxlength="16"
+                   placeholder="Новое имя" autocomplete="nickname" spellcheck="false" aria-label="Новое имя игрока">
+            <button class="replay__btn" type="submit">СМЕНИТЬ</button>
+          </form>
+          <div class="replay__status" id="profile-status" role="status"></div>
+        </section>
+
+        <section class="block leaderboard-block">
+          <h2 class="block__title">ТОП ИГРОКОВ</h2>
+          <div class="range-tabs" id="leaderboard-range" aria-label="Период топа">
+            <button class="range-tab is-active" type="button" data-range="all" aria-pressed="true">ВСЁ</button>
+            <button class="range-tab" type="button" data-range="today" aria-pressed="false">СЕГОДНЯ</button>
+            <button class="range-tab" type="button" data-range="week" aria-pressed="false">НЕДЕЛЯ</button>
+          </div>
+          <ol class="leaderboard" id="leaderboard">
+            <li class="leaderboard__empty">Загрузка...</li>
+          </ol>
+        </section>
+
+        <section class="block replay-block">
+          <h2 class="block__title">РЕПЛЕЙ</h2>
+          <input class="replay__input" id="replay-code" type="text" placeholder="Код NT1..." spellcheck="false"
+                 aria-label="Код реплея">
+          <div class="replay__actions">
+            <button class="replay__btn" id="replay-watch" type="button">СМОТРЕТЬ</button>
+            <button class="replay__btn" id="replay-copy" type="button" data-reset="КОПИРОВАТЬ ПОСЛ." disabled>КОПИРОВАТЬ ПОСЛ.</button>
+          </div>
+          <div class="replay__status" id="replay-status" role="status"></div>
+          <div class="replay__last">
+            <span>ПОСЛЕДНИЙ КОД</span>
+            <code id="last-replay-preview">—</code>
+          </div>
+          <input class="replay__input replay__input--hidden" id="last-replay-code" type="text" readonly tabindex="-1" aria-hidden="true">
+          <div class="replay__actions">
+            <button class="replay__btn" id="replay-repeat" type="button" disabled>ПОВТОР</button>
+            <button class="replay__btn" id="replay-stop" type="button" disabled>ОСТАНОВИТЬ</button>
+          </div>
+        </section>
+
+        <section class="block replays-list-block">
+          <h2 class="block__title">МОИ РЕПЛЕИ</h2>
+          <div class="replays-list" id="replays-list"></div>
+        </section>
+      </div>
+
+      <div class="profile-main">
+        <section class="block replay-stage" id="replay-stage">
+          <div class="replay-stage__head">
+            <h2 class="block__title">ПРОСМОТР</h2>
+            <div class="replay-stage__result" id="replay-result"></div>
+          </div>
+          <div class="replay-stage__body">
+            <div class="replay-placeholder" id="replay-placeholder">
+              <div class="replay-placeholder__icon">▶</div>
+              <p>Вставь код партии и нажми «СМОТРЕТЬ»</p>
+              <small>Тот же seed и 7-bag — партия повторится точно</small>
+            </div>
+            <iframe class="replay-frame" id="replay-frame" src="index.html?embed=1"
+                    title="Просмотр реплея" allow="autoplay"></iframe>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="footer">СДЕЛАНО С СВЕТОМ ✦ 2026</footer>
+  </div>
+
+  <script src="assets/profile.js"></script>
+</body>
+</html>
