@@ -36,6 +36,13 @@ chown -R root:root "$WEB_ROOT"
 find "$WEB_ROOT" -type d -exec chmod 755 {} +
 find "$WEB_ROOT" -type f -exec chmod 644 {} +
 
+IP="$(hostname -I | awk '{print $1}')"
+HAS_TLS=false
+if [[ -f "/etc/letsencrypt/live/$IP/fullchain.pem" ]]; then HAS_TLS=true; fi
+
+if [[ "$HAS_TLS" == true ]]; then
+  echo "==> HTTPS уже настроен, конфиг nginx не перезаписываем"
+else
 echo "==> Пишем конфиг nginx"
 cat > "/etc/nginx/sites-available/$SITE_NAME" <<EOF
 server {
@@ -60,6 +67,7 @@ server {
     gzip_min_length 1024;
 }
 EOF
+fi
 
 ln -sfn "/etc/nginx/sites-available/$SITE_NAME" "/etc/nginx/sites-enabled/$SITE_NAME"
 rm -f /etc/nginx/sites-enabled/default
@@ -72,9 +80,13 @@ systemctl reload nginx
 echo "==> Открываем 80-й порт в ufw, если он включён"
 if command -v ufw >/dev/null 2>&1; then
   ufw allow 80/tcp || true
+  ufw allow 443/tcp || true
 fi
 
-IP="$(hostname -I | awk '{print $1}')"
 echo ""
-echo "Готово! Игра доступна по адресу: http://$IP"
-echo "Если не открывается — проверь Firewall/Security Group провайдера: нужен открытый порт 80."
+if [[ "$HAS_TLS" == true ]]; then
+  echo "Готово! Игра доступна по адресу: https://$IP"
+else
+  echo "Готово! Игра доступна по адресу: http://$IP"
+fi
+echo "Если не открывается — проверь Firewall/Security Group провайдера: нужны порты 80 и 443."
