@@ -281,6 +281,8 @@
   let sfxGain = null;
   let musicVolumeGain = null;
   let musicGain = null;
+  let musicLayers = [];
+  let lastMusicLevel = settings.startLevel;
   let musicTimer = null;
   let musicStep = 0;
   let musicNextTime = 0;
@@ -466,17 +468,27 @@
         musicGain.connect(musicVolumeGain);
         musicVolumeGain.connect(softFilter);
         softFilter.connect(audioCtx.destination);
+
+        // Пять слоёв: база всегда + четыре всё более плотных набора нот.
+        // Их громкость плавно растёт с уровнем, перкуссии нет вообще.
+        musicLayers = Array.from({ length: 5 }, (_, i) => {
+          const g = audioCtx.createGain();
+          g.gain.value = i === 0 ? 1 : 0;
+          g.connect(musicGain);
+          return g;
+        });
+        updateMusicLayers(true);
       }
     }
     if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
   }
 
-  function setGainSmooth(node, value) {
+  function setGainSmooth(node, value, seconds = 0.05) {
     if (!node || !audioCtx) return;
     const now = audioCtx.currentTime;
     node.gain.cancelScheduledValues(now);
     node.gain.setValueAtTime(node.gain.value, now);
-    node.gain.linearRampToValueAtTime(value, now + 0.05);
+    node.gain.linearRampToValueAtTime(value, now + seconds);
   }
 
   function tone(freq, dur, type = 'sine', vol = 0.03, endFreq = null) {
@@ -587,7 +599,7 @@
     musicGain.gain.linearRampToValueAtTime(target, now + seconds);
   }
 
-  function playMusicNote(midi, when, dur, type, vol) {
+  function playMusicNote(midi, when, dur, type, vol, layer = 0) {
     if (!audioCtx || !musicGain || !soundOn) return;
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
@@ -597,9 +609,24 @@
     gain.gain.linearRampToValueAtTime(vol, when + 0.03);
     gain.gain.exponentialRampToValueAtTime(0.0001, when + dur);
     osc.connect(gain);
-    gain.connect(musicGain);
+    gain.connect(musicLayers[layer] || musicGain);
     osc.start(when);
     osc.stop(when + dur + 0.05);
+  }
+
+  // Плотность растёт каждые два уровня: 1–2 база, 3–4 контрапункт,
+  // 5–6 длинные аккорды, 7–8 верхний блеск, 9+ дополнительные доли.
+  function updateMusicLayers(immediate = false) {
+    if (!audioCtx || !musicLayers.length) return;
+    const clamp01 = (v) => Math.min(1, Math.max(0, v));
+    const targets = [
+      1,
+      clamp01((level - 2) / 2),
+      clamp01((level - 4) / 2),
+      clamp01((level - 6) / 2),
+      clamp01((level - 8) / 2)
+    ];
+    musicLayers.forEach((node, i) => setGainSmooth(node, targets[i], immediate ? 0.01 : 3));
   }
 
   function scheduleMusic() {
@@ -614,18 +641,39 @@
       const beat = musicStep % 8;
       const when = musicNextTime;
 
-      // Арпеджио с лёгким акцентом на чётные доли.
-      playMusicNote(chord[pattern[beat]], when, 0.46, 'triangle', beat % 2 === 0 ? 0.014 : 0.011);
+      // Слой 0: арпеджио с лёгким акцентом на чётные доли, бас и подклад.
+      playMusicNote(chord[pattern[beat]], when, 0.46, 'triangle', beat % 2 === 0 ? 0.014 : 0.011, 0);
 
       if (beat === 0) {
         // Бас и длинный подклад перекрываются с соседним тактом — без пауз в петле.
-        playMusicNote(chord[0] - 24, when, 2.0, 'sine', 0.017);
-        playMusicNote(chord[1] + 12, when, 2.4, 'sine', 0.0045);
-        playMusicNote(chord[3], when, 2.4, 'sine', 0.004);
+        playMusicNote(chord[0] - 24, when, 2.0, 'sine', 0.017, 0);
+        playMusicNote(chord[1] + 12, when, 2.4, 'sine', 0.0045, 0);
+        playMusicNote(chord[3], when, 2.4, 'sine', 0.004, 0);
       }
 
       for (const [mBar, mBeat, midi] of MELODY) {
-        if (mBar === bar && mBeat === beat) playMusicNote(midi, when, 0.75, 'sine', 0.008);
+        if (mBar === bar && mBeat === beat) playMusicNote(midi, when, 0.75, 'sine', 0.008, 0);
+      }
+
+      // Слой 1: тихий ответ арпеджио октавой выше на нечётных долях.
+      if (beat % 2 === 1) {
+        playMusicNote(chord[pattern[(beat + 2) % 8]] + 12, when + MUSIC_STEP * 0.08, 0.5, 'sine', 0.006, 1);
+      }
+
+      // Слой 2: во второй половине такта вступает ещё один мягкий аккорд.
+      if (beat === 4) {
+        playMusicNote(chord[1], when, 2.2, 'sine', 0.0035, 2);
+        playMusicNote(chord[3], when, 2.2, 'sine', 0.003, 2);
+      }
+
+      // Слой 3: редкие высокие «огоньки», всё ещё без перкуссивных атак.
+      if (beat === 2 || beat === 6) {
+        playMusicNote(chord[beat === 2 ? 2 : 3] + 24, when, 0.9, 'sine', 0.004, 3);
+      }
+
+      // Слой 4: половинная доля между шагами на чётных тактах.
+      if (bar % 2 === 0 && beat % 2 === 0) {
+        playMusicNote(chord[pattern[(beat + 1) % 8]] + 12, when + MUSIC_STEP / 2, 0.22, 'sine', 0.0028, 4);
       }
 
       musicNextTime += MUSIC_STEP;
@@ -634,9 +682,11 @@
   }
 
   function musicStart() {
-    if (!soundOn || state !== 'playing') return;
+    if (!soundOn || (state !== 'playing' && state !== 'replay')) return;
     ensureAudio();
-    if (!audioCtx || musicTimer) return;
+    if (!audioCtx) return;
+    updateMusicLayers(true);
+    if (musicTimer) return;
     fadeMusic(1, 1.2);
     musicStep = 0;
     musicNextTime = audioCtx.currentTime + 0.1;
@@ -861,6 +911,10 @@
 
   function updateUI() {
     updateRecord();
+    if (level !== lastMusicLevel) {
+      lastMusicLevel = level;
+      updateMusicLayers();
+    }
     ui.score.textContent = score.toLocaleString('ru-RU');
     ui.level.textContent = level;
     ui.lines.textContent = lines;
@@ -978,6 +1032,7 @@
     score = 0;
     lines = 0;
     level = settings.startLevel;
+    lastMusicLevel = level;
     combo = 0;
     runBestAtStart = bestScore;
     newRecord = false;
@@ -1066,6 +1121,7 @@
     score = 0;
     lines = 0;
     level = parsed.startLevel;
+    lastMusicLevel = level;
     combo = 0;
     runBestAtStart = bestScore;
     newRecord = false;
@@ -1112,6 +1168,7 @@
     score = 0;
     lines = 0;
     level = settings.startLevel;
+    lastMusicLevel = level;
     combo = 0;
     gameTime = 0;
     pieces = 0;
