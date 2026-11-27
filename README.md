@@ -109,6 +109,22 @@ python -m http.server 8000
 http://localhost:8000
 ```
 
+### Развёртывание на VPS (Ubuntu + nginx)
+
+На сервере достаточно одного скрипта — он поставит nginx, скачает репозиторий и настроит сайт по IP:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Alexxis36/neon_wow_tetris/main/deploy.sh | sudo bash
+```
+
+Или, если ты уже скопировал `deploy.sh` на сервер:
+
+```bash
+sudo bash deploy.sh
+```
+
+После завершения игра будет доступна по `http://<IP_СЕРВЕРА>`. Не забудь открыть порт **80** в настройках провайдера / firewall. Повторный запуск скрипта обновляет игру из GitHub (`git pull`).
+
 ---
 
 ## 📁 Структура
@@ -118,9 +134,11 @@ http://localhost:8000
 ├── index.html   # разметка интерфейса
 ├── styles.css   # неоновые стили, панели, popup-ы, переключатели
 ├── game.js      # игровая логика, WebAudio, localStorage, котик
-├── README.md    # этот файл
-├── LICENSE      # лицензия MIT
-└── .gitignore   # исключения для GitHub
+├── README.md      # этот файл
+├── LICENSE        # лицензия MIT
+├── deploy.sh      # автоустановка на VPS Ubuntu + nginx
+├── .gitattributes # принудительно LF для .sh
+└── .gitignore     # исключения для GitHub
 ```
 
 ---

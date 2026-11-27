@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Однокомандный деплой NEON TETRIS на свежий VPS Ubuntu + nginx.
+# Запуск: sudo bash deploy.sh
+
+REPO_URL="https://github.com/Alexxis36/neon_wow_tetris.git"
+WEB_ROOT="/var/www/neon_wow_tetris"
+SITE_NAME="neon_wow_tetris"
+
+if [[ $EUID -ne 0 ]]; then
+  echo "Нужны права root: sudo bash deploy.sh" >&2
+  exit 1
+fi
+
+echo "==> Устанавливаем nginx, git, curl"
+apt-get update -y
+DEBIAN_FRONTEND=noninteractive apt-get install -y nginx git curl
+
+echo "==> Клонируем репозиторий в $WEB_ROOT"
+if [[ -e "$WEB_ROOT" ]]; then
+  if [[ -d "$WEB_ROOT/.git" ]]; then
+    git -C "$WEB_ROOT" pull --ff-only
+  else
+    echo "$WEB_ROOT уже существует, но не git-репозиторий. Удали его вручную." >&2
+    exit 1
+  fi
+else
+  git clone "$REPO_URL" "$WEB_ROOT"
+fi
+
+chown -R www-data:www-data "$WEB_ROOT"
+chmod -R 755 "$WEB_ROOT"
+
+echo "==> Пишем конфиг nginx"
+cat > "/etc/nginx/sites-available/$SITE_NAME" <<EOF
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+
+    root $WEB_ROOT;
+    index index.html;
+
+    location / {
+        try_files \$uri \$uri/ /index.html;
+    }
+
+    # Не отдаём скрытые файлы вроде .git
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+
+    gzip on;
+    gzip_types text/css application/javascript text/plain application/json;
+    gzip_min_length 1024;
+}
+EOF
+
+ln -sfn "/etc/nginx/sites-available/$SITE_NAME" "/etc/nginx/sites-enabled/$SITE_NAME"
+rm -f /etc/nginx/sites-enabled/default
+
+echo "==> Проверяем и перезапускаем nginx"
+nginx -t
+systemctl enable --now nginx
+systemctl reload nginx
+
+echo "==> Открываем 80-й порт в ufw, если он включён"
+if command -v ufw >/dev/null 2>&1; then
+  ufw allow 80/tcp || true
+fi
+
+IP="$(hostname -I | awk '{print $1}')"
+echo ""
+echo "Готово! Игра доступна по адресу: http://$IP"
+echo "Если не открывается — проверь Firewall/Security Group провайдера: нужен открытый порт 80."
