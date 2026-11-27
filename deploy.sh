@@ -100,6 +100,11 @@ if [[ -f "$WEB_ROOT/monitor-setup.sh" ]]; then
   bash "$WEB_ROOT/monitor-setup.sh"
 fi
 
+if [[ -f "$WEB_ROOT/ssh-notify-setup.sh" ]]; then
+  echo "==> Настраиваем уведомления об SSH-входах"
+  bash "$WEB_ROOT/ssh-notify-setup.sh"
+fi
+
 echo "==> Открываем 80-й порт в ufw, если он включён"
 if command -v ufw >/dev/null 2>&1; then
   ufw allow 80/tcp || true

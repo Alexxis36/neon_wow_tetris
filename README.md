@@ -164,6 +164,14 @@ sudo /usr/local/bin/neon-restore-backup /var/lib/neon-tetris/backups/neon-tetris
 
 Перед восстановлением текущий `scores.json` сохраняется с суффиксом `before-restore-*`.
 
+### Уведомления об SSH-входах
+
+`ssh-notify-setup.sh` добавляет в `/etc/pam.d/sshd` PAM-хук `pam_exec.so type=open_session`. При каждом **успешном** SSH-входе (включая `ssh root@IP 'команда'`, `scp` и `sftp`) в Telegram приходит сообщение с пользователем, IP, TTY и временем. Ошибки отправки никогда не блокируют вход.
+
+Используются те же переменные `TELEGRAM_RELAY_URL`, `TELEGRAM_RELAY_SECRET` и `TELEGRAM_CHAT_ID` из `/etc/neon-tetris/monitor.env`, что и для алертов мониторинга.
+
+Отключить можно, убрав из `/etc/pam.d/sshd` строку с `/usr/local/bin/neon-ssh-notify`. Перед изменением файл сохраняется с суффиксом `before-neon-ssh-notify-*`.
+
 ### Мониторинг сервера
 
 `monitor-setup.sh` ставит проверку каждые 6 часов и немедленный alert при падении `nginx`, API топа или сервиса продления сертификата. Проверяются: ответ сайта, `/api/health`, активность сервисов, срок сертификата (предупреждение за 2 дня до окончания) и свежесть бэкапа топа (если старше 48 часов). Повторные алерты по одной и той же проблеме приходят не чаще раза в сутки.
@@ -218,6 +226,8 @@ sudo systemctl start neon-monitor.service
 ├── backup.sh      # ежедневный бэкап scores.json
 ├── backup-setup.sh # установка таймера бэкапов и утилиты восстановления
 ├── restore-backup.sh # восстановление топа из архива
+├── ssh-login-notify.sh # PAM-хук уведомления об SSH-входе
+├── ssh-notify-setup.sh # установка PAM-хука
 ├── telegram-relay-worker.js # Cloudflare Worker для алертов, если Telegram заблокирован
 ├── https.sh       # сертификат Let's Encrypt по IP + автопродление
 ├── .gitattributes # принудительно LF для .sh
