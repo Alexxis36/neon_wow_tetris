@@ -1211,7 +1211,6 @@
       case 'rotate': rotate(1); break;
       case 'hardDrop': hardDrop(); break;
       case 'hold': holdPiece(); break;
-      case 'pause': togglePause(); break;
     }
   }
 
@@ -1342,6 +1341,8 @@
   startBtn.addEventListener('click', () => {
     if (state === 'paused') togglePause(); else startGame();
   });
+
+  pauseBtn.addEventListener('click', () => togglePause());
 
   soundBtn.addEventListener('click', () => {
     soundOn = !soundOn;
