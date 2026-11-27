@@ -58,9 +58,14 @@ function cleanInt(raw, min, max) {
 }
 
 function clientIp(req) {
+  // nginx выставляет X-Real-IP сам и перезаписывает клиентский заголовок.
+  // X-Forwarded-For может содержать подставные значения, поэтому берём последний адрес.
+  const real = req.headers['x-real-ip'];
+  if (typeof real === 'string' && real.trim()) return real.trim();
   const forwarded = req.headers['x-forwarded-for'];
   if (typeof forwarded === 'string' && forwarded.length) {
-    return forwarded.split(',')[0].trim();
+    const parts = forwarded.split(',').map(s => s.trim()).filter(Boolean);
+    if (parts.length) return parts[parts.length - 1];
   }
   return req.socket.remoteAddress || 'unknown';
 }
