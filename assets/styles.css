@@ -1148,8 +1148,8 @@ body.is-embed .overlay__hint { font-size: 10px; }
 .d-bar__clock b { font-size: 28px; letter-spacing: 0.06em; color: #fff; text-shadow: 0 0 14px var(--pink), 0 0 28px rgba(255, 46, 151, 0.45); }
 .d-phase { text-align: center; font-family: var(--font-display); font-size: 11px; letter-spacing: 0.16em; color: var(--cyan); min-height: 14px; }
 
-.d-arena { display: grid; grid-template-columns: minmax(280px, 360px) 48px minmax(280px, 360px); gap: 12px; align-items: start; justify-content: center; }
-.d-card { padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: inset 0 0 24px rgba(90, 50, 200, 0.14), 0 8px 26px rgba(0, 0, 0, 0.35); }
+.d-arena { display: grid; grid-template-columns: minmax(280px, 336px) 48px minmax(280px, 336px); gap: 12px; align-items: start; justify-content: center; }
+.d-card { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: inset 0 0 24px rgba(90, 50, 200, 0.14), 0 8px 26px rgba(0, 0, 0, 0.35); }
 .d-card header { display: flex; align-items: baseline; gap: 6px; margin-bottom: 7px; font-family: var(--font-display); font-size: 9px; letter-spacing: 0.12em; color: var(--muted); }
 .d-card header b { overflow: hidden; max-width: 130px; color: var(--text); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .d-card header strong { margin-left: auto; font-size: 22px; color: var(--cyan); text-shadow: 0 0 12px rgba(0, 240, 255, 0.6); }

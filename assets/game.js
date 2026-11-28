@@ -1273,6 +1273,7 @@
   function sendDuelSnapshot() {
     if (!duel.active || state !== 'playing') return;
     const n1 = (v) => Math.round(v * 10) / 10;
+    const topRow = board.findIndex(row => row.some(cell => cell !== null));
     let ghostY = null;
     if (current && showGhost) {
       ghostY = current.y;
@@ -1289,7 +1290,7 @@
       // отрисовывает их на своих canvas, поэтому стилистика не отличается.
       fx: {
         shake: n1(shake),
-        danger: board.findIndex(row => row.some(cell => cell !== null)) < 4,
+        danger: topRow >= 0 && topRow < 4,
         blink: lockTimer > 0 && Math.floor(lockTimer * 12) % 2 === 0 ? 0.45 : 1,
         ghostY,
         clear: clearing ? { rows: clearing.rows, t: n1(clearing.timer) } : null,

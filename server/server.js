@@ -37,7 +37,7 @@ const ROOM_WAIT_TTL_MS = 10 * 60 * 1000;
 const ROOM_FINISH_TTL_MS = 5 * 60 * 1000;
 const DUEL_BOARD_LEN = 20 * 10;
 const DUEL_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const DUEL_ACTIVE_RE = /^[IJLOSTZ]:\d{1,2}:\d{1,2}:[0-3]$/;
+const DUEL_ACTIVE_RE = /^[IJLOSTZ]:-?\d{1,3}:-?\d{1,3}:[0-3]$/;
 
 let players = [];
 let usedTokens = new Map(); // tokenId -> timestamp
@@ -153,7 +153,59 @@ function cleanBoard(raw) {
 }
 
 function cleanActive(raw) {
-  return typeof raw === 'string' && DUEL_ACTIVE_RE.test(raw) ? raw.slice(0, 16) : '';
+  return typeof raw === 'string' && DUEL_ACTIVE_RE.test(raw) ? raw.slice(0, 20) : '';
+}
+
+// Эффекты нужны только для отрисовки чужого поля и не влияют на результат.
+// Ограничиваем размеры массивов, чтобы снимок не раздувал трафик.
+function boundedNumber(raw, min, max) {
+  const n = Number(raw);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : 0;
+}
+
+function cleanFx(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const clearRows = raw.clear && typeof raw.clear === 'object' && Array.isArray(raw.clear.rows)
+    ? raw.clear.rows.filter(r => Number.isInteger(r) && r >= 0 && r < 20).slice(0, 4)
+    : [];
+  const clear = clearRows.length
+    ? { rows: clearRows, t: boundedNumber(raw.clear.t, 0, 1) }
+    : null;
+  const fallMoves = raw.fall && typeof raw.fall === 'object' && Array.isArray(raw.fall.moves)
+    ? raw.fall.moves.slice(0, 40).map(m => Array.isArray(m) ? [
+        boundedNumber(m[0], -2, 21),
+        boundedNumber(m[1], -2, 21),
+        boundedNumber(m[2], -2, 11),
+        /^[IJLOSTZ]$/.test(String(m[3])) ? String(m[3]) : 'T'
+      ] : null).filter(Boolean)
+    : [];
+  const fall = fallMoves.length
+    ? { moves: fallMoves, t: boundedNumber(raw.fall.t, 0, 1) }
+    : null;
+  const particles = Array.isArray(raw.particles)
+    ? raw.particles.slice(0, 80).map(p => Array.isArray(p) ? [
+        boundedNumber(p[0], -2, 12),
+        boundedNumber(p[1], -2, 22),
+        /^#[0-9a-f]{6}$/i.test(String(p[2])) ? String(p[2]) : '#c04bff',
+        boundedNumber(p[3], 0, 1)
+      ] : null).filter(Boolean)
+    : [];
+  const popup = raw.popup && typeof raw.popup === 'object' ? {
+    title: String(raw.popup.title || '').slice(0, 24),
+    score: String(raw.popup.score || '').slice(0, 24),
+    bonus: String(raw.popup.bonus || '').slice(0, 24),
+    variant: String(raw.popup.variant || '').replace(/[^a-z\- ]/gi, '').slice(0, 32)
+  } : null;
+  return {
+    shake: boundedNumber(raw.shake, 0, 0.3),
+    danger: Boolean(raw.danger),
+    blink: boundedNumber(raw.blink, 0.4, 1),
+    ghostY: raw.ghostY == null ? null : boundedNumber(raw.ghostY, -2, 22),
+    clear,
+    fall,
+    particles,
+    popup
+  };
 }
 
 function publicSeat(seat, you) {
@@ -164,6 +216,7 @@ function publicSeat(seat, you) {
     level: seat.level,
     board: seat.board,
     active: seat.active,
+    fx: seat.fx || null,
     connected: Date.now() - seat.lastSeen < 6000,
     ...(you ? { you: true } : {})
   };
@@ -592,7 +645,7 @@ const server = http.createServer(async (req, res) => {
       secret: crypto.randomBytes(18).toString('hex'),
       name: cleanName(body && body.name),
       score: 0, lines: 0, level: cleanInt(body && body.level, 1, 10, 1),
-      board: cleanBoard(''), active: '', lastSeen: Date.now()
+      board: cleanBoard(''), active: '', fx: null, lastSeen: Date.now()
     };
     const room = {
       code,
@@ -632,7 +685,7 @@ const server = http.createServer(async (req, res) => {
       secret: crypto.randomBytes(18).toString('hex'),
       name: cleanName(body && body.name),
       score: 0, lines: 0, level: room.level,
-      board: cleanBoard(''), active: '', lastSeen: Date.now()
+      board: cleanBoard(''), active: '', fx: null, lastSeen: Date.now()
     };
     room.seats.push(seat);
     room.status = 'countdown';
@@ -721,6 +774,7 @@ const server = http.createServer(async (req, res) => {
       seat.level = level;
       seat.board = cleanBoard(body.board);
       seat.active = cleanActive(body.active);
+      seat.fx = cleanFx(body.fx);
     }
     if (Date.now() >= room.endsAt && room.status === 'playing') {
       finishRoom(room, 'time');

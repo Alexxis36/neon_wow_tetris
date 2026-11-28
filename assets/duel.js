@@ -6,7 +6,8 @@
   const STORAGE_KEY = 'neon-tetris-v1';
   const COLS = 10;
   const ROWS = 20;
-  const CELL = 20;
+  // Такой же размер ячейки, как в обычной игре: блоки рисуются идентично.
+  const CELL = 30;
 
   const COLORS = {
     I: '#00f0ff', J: '#3b6bff', L: '#ff9f1c', O: '#ffe600',
@@ -32,7 +33,7 @@
     roomCode: $('room-code'), copyLink: $('copy-link'), leave: $('leave-room'),
     timer: $('duel-timer'), phase: $('duel-phase'), frame: $('game-frame'),
     youBoard: $('you-board'), rivalBoard: $('rival-board'),
-    youPopup: $('you-popup'),
+    youPopup: $('you-popup'), rivalPopup: $('rival-popup'),
     youCover: $('you-cover'), rivalCover: $('rival-cover'),
     youName: $('you-name'), youScore: $('you-score'), youLines: $('you-lines'), youLevel: $('you-level'),
     rivalName: $('rival-name'), rivalScore: $('rival-score'), rivalLines: $('rival-lines'), rivalLevel: $('rival-level'),
@@ -85,7 +86,6 @@
   let lastUpdateAt = 0;
   let finished = false;
   let youToppedOut = false;
-  let lastPopupKey = '';
 
   // ---------- Утилиты ----------
 
@@ -181,7 +181,6 @@
   }
 
   function drawBlock(c, px, py, size, color, alpha = 1, ghost = false) {
-    if (!color) return;
     c.save();
     c.globalAlpha = alpha;
     if (ghost) {
@@ -216,6 +215,7 @@
 
   function drawPiece(ctx, matrix, type, px, py, alpha = 1, ghost = false) {
     for (let r = 0; r < matrix.length; r++) {
+      if (py + r < 0) continue; // аркада не рисует ряд выше поля
       for (let c = 0; c < matrix[r].length; c++) {
         if (matrix[r][c]) drawBlock(ctx, (px + c) * CELL, (py + r) * CELL, CELL, COLORS[type], alpha, ghost);
       }
@@ -246,10 +246,15 @@
     ctx.stroke();
 
     const cells = typeof boardText === 'string' ? boardText : '';
+    const falling = fx.fall && Array.isArray(fx.fall.moves)
+      ? new Map(fx.fall.moves.map(m => [`${m[1]},${m[2]}`, m])) : null;
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
         const type = cells[r * COLS + c];
-        if (type && type !== '.') drawBlock(ctx, c * CELL, r * CELL, CELL, COLORS[type]);
+        if (!type || type === '.') continue;
+        // Как в аркаде: блоки, участвующие в каскаде, рисуем один раз — в движении.
+        if (falling && falling.has(`${r},${c}`)) continue;
+        drawBlock(ctx, c * CELL, r * CELL, CELL, COLORS[type]);
       }
     }
 
@@ -322,35 +327,41 @@
   }
 
   // Попапы бонусов берём прямо из игры — те же тексты и та же анимация CSS.
-  function applyPopup(popup) {
-    if (!popup) {
-      if (lastPopupKey) {
-        lastPopupKey = '';
-        el.youPopup.classList.remove('is-visible');
+  function createPopupApplier(node) {
+    let key = '';
+    return (popup) => {
+      if (!popup) {
+        if (key) {
+          key = '';
+          node.classList.remove('is-visible');
+        }
+        return;
       }
-      return;
-    }
-    const key = `${popup.variant}|${popup.title}|${popup.score}|${popup.bonus}`;
-    if (key === lastPopupKey) return;
-    lastPopupKey = key;
-    el.youPopup.className = `combo-popup${popup.variant ? ` ${popup.variant}` : ''}`;
-    el.youPopup.replaceChildren();
-    const title = document.createElement('div');
-    title.className = 'combo-popup__title';
-    title.textContent = popup.title;
-    const score = document.createElement('div');
-    score.className = 'combo-popup__score';
-    score.textContent = popup.score;
-    el.youPopup.append(title, score);
-    if (popup.bonus) {
-      const bonus = document.createElement('div');
-      bonus.className = 'combo-popup__bonus';
-      bonus.textContent = popup.bonus;
-      el.youPopup.appendChild(bonus);
-    }
-    void el.youPopup.offsetWidth;
-    el.youPopup.classList.add('is-visible');
+      const next = `${popup.variant}|${popup.title}|${popup.score}|${popup.bonus}`;
+      if (next === key) return;
+      key = next;
+      node.className = `combo-popup${popup.variant ? ` ${popup.variant}` : ''}`;
+      node.replaceChildren();
+      const title = document.createElement('div');
+      title.className = 'combo-popup__title';
+      title.textContent = popup.title;
+      const score = document.createElement('div');
+      score.className = 'combo-popup__score';
+      score.textContent = popup.score;
+      node.append(title, score);
+      if (popup.bonus) {
+        const bonus = document.createElement('div');
+        bonus.className = 'combo-popup__bonus';
+        bonus.textContent = popup.bonus;
+        node.appendChild(bonus);
+      }
+      void node.offsetWidth;
+      node.classList.add('is-visible');
+    };
   }
+
+  const applyYouPopup = createPopupApplier(el.youPopup);
+  const applyRivalPopup = createPopupApplier(el.rivalPopup);
 
   // ---------- Обмен с игровым iframe ----------
 
@@ -364,18 +375,47 @@
     postToGame({ type: 'key', code, key: code, down, repeat });
   }
 
+  let readyTimer = null;
+
+  // Игровой iframe иногда успевает прислать 'ready' до того, как страница
+  // дуэли повесит слушатель. Повторный ping гарантирует старт движка.
+  function startReadyPing() {
+    if (readyTimer) clearInterval(readyTimer);
+    postToGame({ type: 'ping' });
+    readyTimer = setInterval(() => {
+      if (gameReady) {
+        clearInterval(readyTimer);
+        readyTimer = null;
+      } else {
+        postToGame({ type: 'ping' });
+      }
+    }, 250);
+  }
+
   function reloadGame() {
     gameReady = false;
     gameStarted = false;
     lastSnapshot = null;
     youToppedOut = false;
-    lastPopupKey = '';
-    el.youPopup.classList.remove('is-visible');
+    applyYouPopup(null);
+    applyRivalPopup(null);
     el.frame.src = `index.html?duel=1&r=${Date.now()}`;
+    startReadyPing();
   }
 
+  let lastPingAt = 0;
+
   function maybeStartGame(state) {
-    if (!session || gameStarted || !gameReady || state.status !== 'playing') return;
+    if (!session || gameStarted || state.status !== 'playing') return;
+    if (!gameReady) {
+      // Состояние уже «играет», а движок ещё не подтвердил готовность —
+      // подталкиваем его вместе с очередным SSE-обновлением.
+      if (Date.now() - lastPingAt > 200) {
+        lastPingAt = Date.now();
+        postToGame({ type: 'ping' });
+      }
+      return;
+    }
     gameStarted = true;
     setCover(el.youCover, '');
     postToGame({ type: 'start', seed: state.seed, level: state.level, name: session.name });
@@ -395,7 +435,7 @@
     } else if (data.type === 'snapshot') {
       lastSnapshot = data;
       drawBoard(youCtx, data.board, data.active, data.fx);
-      applyPopup(data.fx && data.fx.popup);
+      applyYouPopup(data.fx && data.fx.popup);
       el.youScore.textContent = fmtNumber(data.score || 0);
       el.youLines.textContent = fmtNumber(data.lines || 0);
       el.youLevel.textContent = fmtNumber(data.level || 1);
@@ -410,7 +450,7 @@
   });
 
   el.frame.addEventListener('load', () => postToGame({ type: 'ping' }));
-  postToGame({ type: 'ping' });
+  startReadyPing();
 
   // Клавиши с клавиатуры и экранных кнопок идут в скрытый iframe.
   document.addEventListener('keydown', (e) => {
@@ -556,7 +596,8 @@
         lines: lastSnapshot.lines || 0,
         level: lastSnapshot.level || 1,
         board: lastSnapshot.board || '',
-        active: youToppedOut ? '' : (lastSnapshot.active || '')
+        active: youToppedOut ? '' : (lastSnapshot.active || ''),
+        fx: youToppedOut ? null : (lastSnapshot.fx || null)
       })
     }).catch(() => {});
   }
@@ -629,7 +670,8 @@
       el.rivalScore.textContent = fmtNumber(rival.score);
       el.rivalLines.textContent = fmtNumber(rival.lines);
       el.rivalLevel.textContent = fmtNumber(rival.level);
-      drawBoard(rivalCtx, rival.board, rival.active);
+      drawBoard(rivalCtx, rival.board, rival.active, rival.fx);
+      applyRivalPopup(rival.fx && rival.fx.popup);
       setCover(el.rivalCover, rival.board ? '' : 'ПОДКЛЮЧЕНИЕ...');
     } else {
       el.rivalName.textContent = '—';
