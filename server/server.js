@@ -19,6 +19,7 @@ const DATA_DIR = process.env.DATA_FILE ? path.dirname(process.env.DATA_FILE) : '
 const DATA_FILE = process.env.DATA_FILE || path.join(DATA_DIR, 'scores.json');
 const SECRET_FILE = process.env.SECRET_FILE || path.join(DATA_DIR, 'session-secret.key');
 const USED_FILE = process.env.USED_FILE || path.join(DATA_DIR, 'used-tokens.json');
+const DUELS_FILE = process.env.DUELS_FILE || path.join(DATA_DIR, 'duels.json');
 
 const MAX_NAME = 16;
 const MAX_ENTRIES = 50;
@@ -28,13 +29,29 @@ const MAX_SCORE = 2_000_000;
 const MAX_SESSION_AGE_MS = 2 * 60 * 60 * 1000;
 const USED_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 
+// Дуэль: отдельные комнаты и отдельный топ, чтобы не портить общий рекорд.
+// Переопределения нужны только для локальных тестов; по умолчанию раунд 2 минуты.
+const DUEL_MS = Math.max(1000, Number(process.env.DUEL_MS) || 2 * 60 * 1000);
+const DUEL_COUNTDOWN_MS = Math.max(0, Number(process.env.DUEL_COUNTDOWN_MS) || 3000);
+const ROOM_WAIT_TTL_MS = 10 * 60 * 1000;
+const ROOM_FINISH_TTL_MS = 5 * 60 * 1000;
+const DUEL_BOARD_LEN = 20 * 10;
+const DUEL_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const DUEL_ACTIVE_RE = /^[IJLOSTZ]:\d{1,2}:\d{1,2}:[0-3]$/;
+
 let players = [];
 let usedTokens = new Map(); // tokenId -> timestamp
 let secret = null;
 let queue = Promise.resolve();
 
+let duelResults = [];
+let duelQueue = Promise.resolve();
+const rooms = new Map(); // code -> комната
+
 const submitHits = new Map();
 const sessionHits = new Map();
+const duelCreateHits = new Map();
+const duelPollHits = new Map();
 
 // ---------- Утилиты ----------
 
@@ -111,6 +128,152 @@ function top(n = 5, range = 'all') {
     .slice(0, n)
     .map(p => ({ name: p.name, score: p.score }));
 }
+
+// ---------- Дуэли: комнаты, снимки полей, отдельный топ ----------
+
+function newRoomCode() {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    let code = '';
+    const bytes = crypto.randomBytes(DUEL_CODE_ALPHABET.length);
+    for (let i = 0; i < 6; i++) code += DUEL_CODE_ALPHABET[bytes[i] % DUEL_CODE_ALPHABET.length];
+    if (!rooms.has(code)) return code;
+  }
+  return crypto.randomBytes(4).toString('hex').toUpperCase();
+}
+
+function cleanRoomCode(raw) {
+  const code = String(raw == null ? '' : raw).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+  return code;
+}
+
+function cleanBoard(raw) {
+  const text = typeof raw === 'string' ? raw.replace(/[^.IJLOSTZ]/g, '').slice(0, DUEL_BOARD_LEN) : '';
+  return text.length === DUEL_BOARD_LEN ? text : '.'.repeat(DUEL_BOARD_LEN);
+}
+
+function cleanActive(raw) {
+  return typeof raw === 'string' && DUEL_ACTIVE_RE.test(raw) ? raw.slice(0, 16) : '';
+}
+
+function publicSeat(seat, you) {
+  return {
+    name: seat.name,
+    score: seat.score,
+    lines: seat.lines,
+    level: seat.level,
+    board: seat.board,
+    active: seat.active,
+    connected: Date.now() - seat.lastSeen < 6000,
+    ...(you ? { you: true } : {})
+  };
+}
+
+function advanceRoom(room) {
+  const now = Date.now();
+  if (room.status === 'countdown' && now >= room.startsAt) room.status = 'playing';
+  if (room.status === 'playing' && now >= room.endsAt) finishRoom(room, 'time');
+}
+
+function roomState(room, seatIndex) {
+  advanceRoom(room);
+  return {
+    code: room.code,
+    status: room.status,
+    level: room.level,
+    seed: room.seed,
+    startsAt: room.startsAt,
+    endsAt: room.endsAt,
+    now: Date.now(),
+    you: seatIndex,
+    players: room.seats.map((seat, i) => publicSeat(seat, i === seatIndex)),
+    winner: room.winner,
+    reason: room.reason || ''
+  };
+}
+
+function findSeat(code, seatToken) {
+  const room = rooms.get(code);
+  if (!room || typeof seatToken !== 'string') return null;
+  const index = room.seats.findIndex(s => s.secret === seatToken);
+  if (index < 0) return null;
+  room.seats[index].lastSeen = Date.now();
+  return { room, index, seat: room.seats[index] };
+}
+
+function duelTop(n = 5, range = 'all') {
+  const threshold = rangeThreshold(range);
+  const stats = new Map();
+  for (const r of duelResults) {
+    if (threshold && Date.parse(r.date) < threshold) continue;
+    const key = r.name.toLocaleLowerCase('ru');
+    if (!stats.has(key)) {
+      stats.set(key, { name: r.name, games: 0, wins: 0, losses: 0, draws: 0, bestScore: 0 });
+    }
+    const s = stats.get(key);
+    s.games++;
+    if (r.result === 'win') s.wins++;
+    else if (r.result === 'loss') s.losses++;
+    else s.draws++;
+    s.bestScore = Math.max(s.bestScore, r.score);
+  }
+  return [...stats.values()]
+    .sort((a, b) => b.wins - a.wins || b.bestScore - a.bestScore || b.games - a.games)
+    .slice(0, n);
+}
+
+async function persistDuels() {
+  await fs.promises.mkdir(DATA_DIR, { recursive: true });
+  const tmp = `${DUELS_FILE}.tmp`;
+  await fs.promises.writeFile(tmp, JSON.stringify(duelResults, null, 2));
+  await fs.promises.rename(tmp, DUELS_FILE);
+}
+
+function saveDuelResults(room) {
+  duelQueue = duelQueue.catch(() => {}).then(async () => {
+    const date = new Date().toISOString();
+    for (let i = 0; i < room.seats.length; i++) {
+      const seat = room.seats[i];
+      const other = room.seats[1 - i];
+      duelResults.push({
+        name: seat.name,
+        opponent: other ? other.name : '',
+        score: seat.score,
+        lines: seat.lines,
+        level: seat.level,
+        result: room.winner === null ? 'draw' : i === room.winner ? 'win' : 'loss',
+        code: room.code,
+        date
+      });
+    }
+    duelResults = duelResults.slice(-200);
+    await persistDuels();
+  }).catch(err => console.error('Не удалось сохранить результат дуэли:', err.message));
+}
+
+function finishRoom(room, reason) {
+  if (room.status === 'finished') return;
+  room.status = 'finished';
+  room.finishedAt = Date.now();
+  room.reason = reason;
+  const [a, b] = room.seats;
+  room.winner = !b || a.score === b.score ? null : a.score > b.score ? 0 : 1;
+  if (!room.resultSaved && b) {
+    room.resultSaved = true;
+    saveDuelResults(room);
+  }
+}
+
+// Фоновая метка времени: сервер заканчивает раунд, даже если оба вкладки молчат.
+const roomTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [code, room] of rooms) {
+    if (room.status === 'countdown' && now >= room.startsAt) room.status = 'playing';
+    if (room.status === 'playing' && now >= room.endsAt) finishRoom(room, 'time');
+    if (room.status === 'waiting' && now - room.createdAt > ROOM_WAIT_TTL_MS) rooms.delete(code);
+    if (room.status === 'finished' && now - room.finishedAt > ROOM_FINISH_TTL_MS) rooms.delete(code);
+  }
+}, 250);
+roomTimer.unref();
 
 async function persist() {
   await fs.promises.mkdir(DATA_DIR, { recursive: true });
@@ -212,6 +375,13 @@ function maxPlausibleScore(session, level, lines) {
   return Math.floor(Math.min(MAX_SCORE, byTime, byLines));
 }
 
+function maxPlausibleDuelScore(room, level, lines) {
+  const elapsedSec = Math.max(0, (Date.now() - room.startsAt) / 1000);
+  const byTime = 5_000 + elapsedSec * 1_500 + level * 3_000;
+  const byLines = lines > 0 ? 5_000 + lines * level * 2_500 : Infinity;
+  return Math.floor(Math.min(MAX_SCORE, byTime, byLines));
+}
+
 // ---------- Топ ----------
 
 async function init() {
@@ -252,6 +422,29 @@ async function init() {
     if (err.code !== 'ENOENT') console.error('Не удалось прочитать used-tokens.json:', err.message);
   }
   await persistUsed();
+
+  try {
+    const text = await fs.promises.readFile(DUELS_FILE, 'utf8');
+    const parsed = JSON.parse(text);
+    if (Array.isArray(parsed)) {
+      duelResults = parsed
+        .filter(r => r && typeof r.name === 'string' && ['win', 'loss', 'draw'].includes(r.result))
+        .map(r => ({
+          name: cleanName(r.name),
+          opponent: cleanName(r.opponent),
+          score: cleanScore(r.score),
+          lines: cleanInt(r.lines, 0, 100_000, 0),
+          level: cleanInt(r.level, 1, 99, 1),
+          result: r.result,
+          code: typeof r.code === 'string' ? r.code.slice(0, 12) : '',
+          date: typeof r.date === 'string' && Number.isFinite(Date.parse(r.date)) ? r.date : new Date().toISOString()
+        }))
+        .slice(-200);
+    }
+  } catch (err) {
+    if (err.code !== 'ENOENT') console.error('Не удалось прочитать duels.json:', err.message);
+  }
+  await persistDuels();
 }
 
 // Все изменения сериализуем, чтобы параллельные запросы не теряли рекорды
@@ -349,6 +542,122 @@ const server = http.createServer(async (req, res) => {
       console.error('Ошибка сохранения рекорда:', err);
       return sendJson(res, 500, { error: 'internal error' });
     }
+  }
+
+  // ---------- Дуэли ----------
+
+  if (url.pathname === '/api/duels/top' && req.method === 'GET') {
+    const range = normalizeRange(url.searchParams.get('range'));
+    return sendJson(res, 200, { top: duelTop(5, range), range });
+  }
+
+  if (url.pathname === '/api/duel/create' && req.method === 'POST') {
+    if (rateLimited(duelCreateHits, ip, 30, 60_000)) {
+      return sendJson(res, 429, { error: 'too many rooms' });
+    }
+    let body;
+    try {
+      body = JSON.parse(await readBody(req));
+    } catch (err) {
+      return sendJson(res, 400, { error: 'bad request' });
+    }
+    const code = newRoomCode();
+    const seat = {
+      secret: crypto.randomBytes(18).toString('hex'),
+      name: cleanName(body && body.name),
+      score: 0, lines: 0, level: cleanInt(body && body.level, 1, 10, 1),
+      board: cleanBoard(''), active: '', lastSeen: Date.now()
+    };
+    const room = {
+      code,
+      level: seat.level,
+      seed: crypto.randomBytes(4).readUInt32BE(0),
+      status: 'waiting',
+      createdAt: Date.now(),
+      startsAt: 0,
+      endsAt: 0,
+      finishedAt: 0,
+      seats: [seat],
+      winner: null,
+      reason: '',
+      resultSaved: false
+    };
+    rooms.set(code, room);
+    return sendJson(res, 200, { code, seat: seat.secret, ...roomState(room, 0) });
+  }
+
+  if (url.pathname === '/api/duel/join' && req.method === 'POST') {
+    if (rateLimited(duelCreateHits, ip, 30, 60_000)) {
+      return sendJson(res, 429, { error: 'too many rooms' });
+    }
+    let body;
+    try {
+      body = JSON.parse(await readBody(req));
+    } catch (err) {
+      return sendJson(res, 400, { error: 'bad request' });
+    }
+    const code = cleanRoomCode(body && body.code);
+    const room = rooms.get(code);
+    if (!room) return sendJson(res, 404, { error: 'room not found' });
+    if (room.status !== 'waiting' || room.seats.length >= 2) {
+      return sendJson(res, 409, { error: 'room is busy' });
+    }
+    const seat = {
+      secret: crypto.randomBytes(18).toString('hex'),
+      name: cleanName(body && body.name),
+      score: 0, lines: 0, level: room.level,
+      board: cleanBoard(''), active: '', lastSeen: Date.now()
+    };
+    room.seats.push(seat);
+    room.status = 'countdown';
+    room.startsAt = Date.now() + DUEL_COUNTDOWN_MS;
+    room.endsAt = room.startsAt + DUEL_MS;
+    return sendJson(res, 200, { code, seat: seat.secret, ...roomState(room, 1) });
+  }
+
+  if (url.pathname === '/api/duel/state' && req.method === 'GET') {
+    const code = cleanRoomCode(url.searchParams.get('code'));
+    const seatToken = String(url.searchParams.get('seat') || '').slice(0, 64);
+    if (rateLimited(duelPollHits, `${ip}:${code}:${seatToken}`, 100, 5000)) {
+      return sendJson(res, 429, { error: 'too many requests' });
+    }
+    const found = findSeat(code, seatToken);
+    if (!found) return sendJson(res, 401, { error: 'invalid seat' });
+    if (found.room.status === 'playing' && Date.now() >= found.room.endsAt) {
+      finishRoom(found.room, 'time');
+    }
+    return sendJson(res, 200, roomState(found.room, found.index));
+  }
+
+  if (url.pathname === '/api/duel/update' && req.method === 'POST') {
+    let body;
+    try {
+      body = JSON.parse(await readBody(req));
+    } catch (err) {
+      return sendJson(res, 400, { error: 'bad request' });
+    }
+    const code = cleanRoomCode(body && body.code);
+    const seatToken = String(body && body.seat || '').slice(0, 64);
+    if (rateLimited(duelPollHits, `${ip}:${code}:${seatToken}`, 100, 5000)) {
+      return sendJson(res, 429, { error: 'too many requests' });
+    }
+    const found = findSeat(code, seatToken);
+    if (!found) return sendJson(res, 401, { error: 'invalid seat' });
+    const { room, seat } = found;
+
+    if (room.status === 'playing') {
+      const score = cleanScore(body.score);
+      const lines = cleanInt(body.lines, 0, 100_000, 0);
+      const level = cleanInt(body.level, 1, 99, 1);
+      // Счёт только растёт и не превышает правдоподобного для этого времени.
+      if (score > seat.score && score <= maxPlausibleDuelScore(room, level, lines)) seat.score = score;
+      seat.lines = Math.max(seat.lines, lines);
+      seat.level = level;
+      seat.board = cleanBoard(body.board);
+      seat.active = cleanActive(body.active);
+    }
+    if (Date.now() >= room.endsAt && room.status === 'playing') finishRoom(room, 'time');
+    return sendJson(res, 200, roomState(room, found.index));
   }
 
   return sendJson(res, 404, { error: 'not found' });

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Устанавливает API общего топа для NEON TETRIS. Нужен только на сервере.
+# Устанавливает API общего топа и дуэлей для NEON TETRIS. Нужен только на сервере.
 # Запуск: sudo bash scripts/leaderboard.sh
 
 WEB_ROOT="/var/www/neon_wow_tetris"
@@ -25,7 +25,7 @@ chmod 755 "$DATA_DIR"
 echo "==> Пишем systemd-сервис $SERVICE"
 cat > "/etc/systemd/system/$SERVICE.service" <<EOF
 [Unit]
-Description=Neon Tetris leaderboard API
+Description=Neon Tetris leaderboard and duel API
 After=network.target
 
 [Service]
@@ -35,6 +35,7 @@ Group=www-data
 WorkingDirectory=$WEB_ROOT
 Environment=PORT=3000
 Environment=DATA_FILE=$DATA_DIR/scores.json
+Environment=DUELS_FILE=$DATA_DIR/duels.json
 ExecStart=/usr/bin/node $WEB_ROOT/server/server.js
 Restart=always
 RestartSec=2
@@ -52,4 +53,6 @@ sleep 1
 curl -sS http://127.0.0.1:3000/api/health || true
 echo ""
 curl -sS http://127.0.0.1:3000/api/scores || true
+echo ""
+curl -sS http://127.0.0.1:3000/api/duels/top || true
 echo ""

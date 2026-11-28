@@ -5,7 +5,11 @@
   // и запускает реплей через postMessage, минуя меню и имя игрока.
   const urlParams = new URLSearchParams(window.location.search);
   const embedMode = urlParams.get('embed') === '1';
+  // Дуэль грузит ту же игру в iframe: своё поле управляется обычно, а снимки
+  // уходят на страницу /duel.html, где рисуются оба поля и общий таймер.
+  const duelMode = urlParams.get('duel') === '1';
   if (embedMode) document.body.classList.add('is-embed');
+  if (duelMode) document.body.classList.add('is-duel');
 
   // ---------- Константы ----------
   const COLS = 10;
@@ -189,6 +193,8 @@
   const replayCopyBtn = document.getElementById('replay-copy');
   const replayStatusEl = document.getElementById('replay-status');
   const replayBadge = document.getElementById('replay-badge');
+  // В дуэли имя и seed задаёт страница комнаты, а не сервер реплеев.
+  const duel = { active: false, name: '', snapshotAcc: 0 };
 
   const ui = {
     best: document.getElementById('best-score'),
@@ -311,8 +317,8 @@
   let catBlink = 0, catBlinkIn = 3, catHappy = 0;
   let lastTime = performance.now();
 
-  if (embedMode) {
-    // В iframe реплея имя не спрашиваем: партия не идёт в общий топ.
+  if (embedMode || duelMode) {
+    // В iframe имя не спрашиваем: партия не идёт в общий топ.
     if (!settings.playerName) settings.playerName = 'Гость';
     nameGate.classList.add('is-hidden');
   }
@@ -328,7 +334,10 @@
   syncPauseButton();
   syncPlayerLabel();
   renderProfile();
-  if (embedMode) {
+  if (duelMode) {
+    showOverlay('duel-wait');
+    setupDuelMessaging();
+  } else if (embedMode) {
     showOverlay('embed-wait');
     setupEmbedMessaging();
   } else if (settings.playerName) {
@@ -931,7 +940,8 @@
 
   // ---------- Игра ----------
   function updateRecord() {
-    if (replayMode) {
+    // Реплей и дуэль не должны менять личный рекорд обычной игры.
+    if (replayMode || duelMode) {
       ui.best.textContent = bestScore.toLocaleString('ru-RU');
       return;
     }
@@ -1037,8 +1047,8 @@
   }
 
   async function startGame() {
-    // iframe нужен только для просмотра реплеев, не для новой партии.
-    if (embedMode || nameGateOpen() || starting) return;
+    // iframe нужен только для просмотра реплеев и дуэлей, не для новой партии.
+    if (embedMode || duelMode || nameGateOpen() || starting) return;
     starting = true;
     try {
       onlineSession = await requestSession();
@@ -1104,7 +1114,13 @@
     musicStop();
     if (replayBadge) replayBadge.classList.add('is-hidden');
 
-    if (replayMode) {
+    if (duelMode) {
+      // В дуэли таймер общий: заполнение поля заканчивает только твою партию,
+      // а победу определит сервер по очкам на момент финиша раунда.
+      duel.active = false;
+      notifyDuel('topout', { score });
+      showOverlay('duel-topout');
+    } else if (replayMode) {
       replayMode = false;
       replayAgain = true;
       notifyParent('replay-done', { code: currentReplayCode, stats: replayStats() });
@@ -1157,6 +1173,100 @@
       else if (data.type === 'ping') notifyParent('ready');
     });
     notifyParent('ready');
+  }
+
+  // ---------- Дуэль: обмен со страницей комнаты ----------
+  function notifyDuel(type, payload = {}) {
+    if (!duelMode || window.parent === window) return;
+    try {
+      window.parent.postMessage({ source: 'neon-duel-game', type, ...payload }, window.location.origin);
+    } catch (_) {}
+  }
+
+  function setupDuelMessaging() {
+    window.addEventListener('message', (e) => {
+      if (e.origin !== window.location.origin) return;
+      const data = e.data;
+      if (!data || data.source !== 'neon-duel') return;
+      if (data.type === 'start') startDuelGame(data);
+      else if (data.type === 'stop') stopDuelGame(data);
+      else if (data.type === 'ping') notifyDuel('ready');
+    });
+    notifyDuel('ready');
+  }
+
+  function startDuelGame(data) {
+    const seed = Number.isFinite(data.seed) ? (data.seed >>> 0) : (Math.random() * 0x100000000) >>> 0;
+    duel.name = cleanPlayerName(data.name) || settings.playerName;
+    duel.active = true;
+    duel.snapshotAcc = 0;
+    releaseAllActions();
+    musicStop();
+
+    currentSeed = seed;
+    gameRandom = mulberry32(seed);
+    recordEvents = [];
+    replayEvents = [];
+    replayIndex = 0;
+    replayMode = false;
+    replayAgain = false;
+    simTick = 0;
+    simAcc = 0;
+    startLevelAtStart = clampInt(data.level, 1, 10, 1);
+    if (replayBadge) replayBadge.classList.add('is-hidden');
+
+    board = emptyBoard();
+    bag = [];
+    queue = [];
+    holdType = null;
+    score = 0;
+    lines = 0;
+    level = startLevelAtStart;
+    lastMusicLevel = level;
+    combo = 0;
+    runBestAtStart = bestScore;
+    newRecord = false;
+    gameTime = 0;
+    pieces = 0;
+    maxCombo = 0;
+    shake = 0;
+    b2b = false;
+    clearing = null;
+    fallAnim = null;
+    particles = [];
+    hideComboPopup();
+    fillQueue();
+    spawnNext();
+    drawPreview(holdCtx, holdCanvas, [], 1);
+    state = 'playing';
+    syncPauseButton();
+    hideOverlay();
+    updateUI();
+    lastTime = performance.now();
+    musicStart();
+    notifyDuel('started', { score: 0 });
+  }
+
+  function stopDuelGame(data = {}) {
+    duel.active = false;
+    releaseAllActions();
+    hideComboPopup();
+    musicStop();
+    state = 'over';
+    syncPauseButton();
+    notifyDuel('stopped', { score });
+    if (data.won !== undefined) showOverlay('duel-finished', data);
+  }
+
+  function sendDuelSnapshot() {
+    if (!duel.active || state !== 'playing') return;
+    notifyDuel('snapshot', {
+      score,
+      lines,
+      level,
+      board: board.map(row => row.map(cell => cell || '.').join('')).join(''),
+      active: current ? `${current.type}:${current.x}:${current.y}:${current.rot}` : ''
+    });
   }
 
   function startReplay(code) {
@@ -1827,10 +1937,29 @@
     `</div>`;
   }
 
-  function showOverlay(kind) {
+  function showOverlay(kind, duelResult = {}) {
     overlay.classList.remove('is-hidden');
-    startBtn.disabled = kind === 'embed-wait';
-    if (kind === 'embed-wait') {
+    startBtn.disabled = kind === 'embed-wait' || kind.startsWith('duel-');
+    if (kind === 'duel-wait') {
+      overlayEyebrow.textContent = 'DUEL MODE';
+      overlayTitle.textContent = 'ЖДУ СОПЕРНИКА';
+      overlayText.innerHTML = 'Введи код комнаты на странице дуэли.<br>Поле стартует само, когда присоединится соперник.';
+      startBtn.textContent = 'ОЖИДАНИЕ';
+      overlayHint.textContent = 'Дуэль идёт 2 минуты · победит больше очков';
+    } else if (kind === 'duel-topout') {
+      overlayEyebrow.textContent = 'DUEL OVER';
+      overlayTitle.textContent = 'ПОЛЕ ЗАПОЛНЕНО';
+      overlayText.innerHTML = 'Ты закончил раньше времени.<br>Соперник продолжает до конца раунда.';
+      startBtn.textContent = 'ОЖИДАНИЕ';
+      overlayHint.textContent = 'Твои очки зафиксированы — жди конца раунда';
+    } else if (kind === 'duel-finished') {
+      overlayEyebrow.textContent = 'DUEL END';
+      overlayTitle.textContent = duelResult.won === true ? 'ПОБЕДА!' : duelResult.won === false ? 'ПОРАЖЕНИЕ' : 'НИЧЬЯ';
+      overlayText.innerHTML = `Ты: <b>${(duelResult.score ?? score).toLocaleString('ru-RU')}</b>` +
+        `<br>Соперник: <b>${Number(duelResult.opponentScore || 0).toLocaleString('ru-RU')}</b>`;
+      startBtn.textContent = 'РАУНД ЗАВЕРШЁН';
+      overlayHint.textContent = 'Ремач — на странице дуэли';
+    } else if (kind === 'embed-wait') {
       overlayEyebrow.textContent = 'REPLAY PLAYER';
       overlayTitle.textContent = 'РЕПЛЕЙ';
       overlayText.innerHTML = 'Жду код из страницы профиля...';
@@ -1880,12 +2009,14 @@
   });
 
   function restart() {
+    if (duelMode) return; // старт и рематч управляется страницей дуэли
     if (state === 'paused') togglePause();
     else if (state === 'over' && replayAgain) startReplay(lastReplayCode);
     else startGame();
   }
 
   function togglePause() {
+    if (duelMode) return; // пауза не останавливает общий серверный таймер
     if (state === 'playing') {
       state = 'paused';
       syncPauseButton();
@@ -2008,6 +2139,7 @@
       if (e.code === 'Escape' || e.code === 'KeyP') stopReplay();
       return;
     }
+    if (duelMode && state !== 'playing') return;
 
     if (state !== 'playing') {
       if (e.code === 'Enter' || e.code === 'Space') {
@@ -2057,7 +2189,7 @@
 
   window.addEventListener('blur', () => {
     releaseAllActions();
-    if (state === 'playing') togglePause();
+    if (state === 'playing' && !duelMode) togglePause();
     // Клики по странице профиля забирают фокус у iframe — это не выход из реплея.
     else if (state === 'replay' && !embedMode) stopReplay();
   });
@@ -2066,7 +2198,7 @@
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) return;
     releaseAllActions();
-    if (state === 'playing') togglePause();
+    if (state === 'playing' && !duelMode) togglePause();
     else if (state === 'replay') stopReplay();
   });
 
@@ -2436,6 +2568,14 @@
       simAcc = 0;
     }
 
+    if (duel.active && state === 'playing') {
+      duel.snapshotAcc += dt;
+      if (duel.snapshotAcc >= 0.1) {
+        duel.snapshotAcc = 0;
+        sendDuelSnapshot();
+      }
+    }
+
     if (board) drawBoard();
     updateCat(dt);
     drawCat();
@@ -2447,7 +2587,7 @@
   queue = [];
   holdType = null;
   score = 0; lines = 0; level = settings.startLevel; combo = 0;
-  showOverlay(embedMode ? 'embed-wait' : 'start');
+  showOverlay(duelMode ? 'duel-wait' : embedMode ? 'embed-wait' : 'start');
   updateUI();
   drawPreview(holdCtx, holdCanvas, [], 1);
   drawPreview(nextCtx, nextCanvas, [], 3);
