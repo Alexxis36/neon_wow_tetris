@@ -382,19 +382,22 @@
   function startReadyPing() {
     if (readyTimer) clearInterval(readyTimer);
     postToGame({ type: 'ping' });
+    if (stateCache) maybeStartGame(stateCache);
     readyTimer = setInterval(() => {
-      if (gameReady) {
+      if (gameStarted) {
         clearInterval(readyTimer);
         readyTimer = null;
-      } else {
-        postToGame({ type: 'ping' });
+        return;
       }
+      postToGame({ type: 'ping' });
+      if (stateCache) maybeStartGame(stateCache);
     }, 250);
   }
 
   function reloadGame() {
     gameReady = false;
     gameStarted = false;
+    startSentAt = 0;
     lastSnapshot = null;
     youToppedOut = false;
     applyYouPopup(null);
@@ -403,20 +406,15 @@
     startReadyPing();
   }
 
-  let lastPingAt = 0;
+  let startSentAt = 0;
 
   function maybeStartGame(state) {
     if (!session || gameStarted || state.status !== 'playing') return;
-    if (!gameReady) {
-      // Состояние уже «играет», а движок ещё не подтвердил готовность —
-      // подталкиваем его вместе с очередным SSE-обновлением.
-      if (Date.now() - lastPingAt > 200) {
-        lastPingAt = Date.now();
-        postToGame({ type: 'ping' });
-      }
-      return;
-    }
-    gameStarted = true;
+    // Не ждём 'ready': iframe мог прислать его до навешивания слушателя.
+    // Повторяем 'start', пока движок не подтвердит запуск сообщением 'started'.
+    const now = Date.now();
+    if (now - startSentAt < 300) return;
+    startSentAt = now;
     setCover(el.youCover, '');
     postToGame({ type: 'start', seed: state.seed, level: state.level, name: session.name });
   }
