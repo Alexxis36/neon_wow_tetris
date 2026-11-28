@@ -47,6 +47,7 @@ let queue = Promise.resolve();
 let duelResults = [];
 let duelQueue = Promise.resolve();
 const rooms = new Map(); // code -> комната
+const duelStreams = new Map(); // `${code}:${seat}` -> потоки SSE
 
 const submitHits = new Map();
 const sessionHits = new Map();
@@ -170,8 +171,13 @@ function publicSeat(seat, you) {
 
 function advanceRoom(room) {
   const now = Date.now();
+  const before = room.status;
   if (room.status === 'countdown' && now >= room.startsAt) room.status = 'playing';
-  if (room.status === 'playing' && now >= room.endsAt) finishRoom(room, 'time');
+  if (room.status === 'playing' && now >= room.endsAt) {
+    finishRoom(room, 'time'); // finishRoom сам сделает broadcast
+  } else if (room.status !== before) {
+    broadcastRoom(room);
+  }
 }
 
 function roomState(room, seatIndex) {
@@ -198,6 +204,26 @@ function findSeat(code, seatToken) {
   if (index < 0) return null;
   room.seats[index].lastSeen = Date.now();
   return { room, index, seat: room.seats[index] };
+}
+
+// SSE: сервер сам толкает состояние комнаты, а клиент не опрашивает его
+// каждые 100 мс. Обычный HTTP остаётся запасным вариантом.
+function streamKey(code, seatToken) {
+  return `${code}:${seatToken.slice(0, 64)}`;
+}
+
+function pushState(room, seatIndex, res) {
+  try {
+    res.write(`data: ${JSON.stringify(roomState(room, seatIndex))}\n\n`);
+  } catch (_) {}
+}
+
+function broadcastRoom(room) {
+  room.seats.forEach((seat, index) => {
+    const set = duelStreams.get(streamKey(room.code, seat.secret));
+    if (!set) return;
+    for (const res of set) pushState(room, index, res);
+  });
 }
 
 function duelTop(n = 5, range = 'all') {
@@ -261,14 +287,14 @@ function finishRoom(room, reason) {
     room.resultSaved = true;
     saveDuelResults(room);
   }
+  broadcastRoom(room);
 }
 
 // Фоновая метка времени: сервер заканчивает раунд, даже если оба вкладки молчат.
 const roomTimer = setInterval(() => {
   const now = Date.now();
   for (const [code, room] of rooms) {
-    if (room.status === 'countdown' && now >= room.startsAt) room.status = 'playing';
-    if (room.status === 'playing' && now >= room.endsAt) finishRoom(room, 'time');
+    advanceRoom(room);
     if (room.status === 'waiting' && now - room.createdAt > ROOM_WAIT_TTL_MS) rooms.delete(code);
     if (room.status === 'finished' && now - room.finishedAt > ROOM_FINISH_TTL_MS) rooms.delete(code);
   }
@@ -612,7 +638,46 @@ const server = http.createServer(async (req, res) => {
     room.status = 'countdown';
     room.startsAt = Date.now() + DUEL_COUNTDOWN_MS;
     room.endsAt = room.startsAt + DUEL_MS;
+    broadcastRoom(room); // создатель сразу увидит, что соперник зашёл
     return sendJson(res, 200, { code, seat: seat.secret, ...roomState(room, 1) });
+  }
+
+  // Server-Sent Events: состояние комнаты приходит само, без частых опросов.
+  // X-Accel-Buffering отключает буферизацию ответа в nginx.
+  if (url.pathname === '/api/duel/stream' && req.method === 'GET') {
+    const code = cleanRoomCode(url.searchParams.get('code'));
+    const seatToken = String(url.searchParams.get('seat') || '').slice(0, 64);
+    const found = findSeat(code, seatToken);
+    if (!found) return sendJson(res, 401, { error: 'invalid seat' });
+
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      'Connection': 'keep-alive',
+      'X-Accel-Buffering': 'no'
+    });
+
+    const key = streamKey(code, seatToken);
+    let set = duelStreams.get(key);
+    if (!set) { set = new Set(); duelStreams.set(key, set); }
+    set.add(res);
+    pushState(found.room, found.index, res);
+
+    const ping = setInterval(() => {
+      try { res.write(': ping\n\n'); } catch (_) { /* соединение закрыто */ }
+    }, 15_000);
+
+    let closed = false;
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      clearInterval(ping);
+      set.delete(res);
+      if (!set.size) duelStreams.delete(key);
+    };
+    req.on('close', cleanup);
+    res.on('close', cleanup);
+    return;
   }
 
   if (url.pathname === '/api/duel/state' && req.method === 'GET') {
@@ -626,7 +691,8 @@ const server = http.createServer(async (req, res) => {
     if (found.room.status === 'playing' && Date.now() >= found.room.endsAt) {
       finishRoom(found.room, 'time');
     }
-    return sendJson(res, 200, roomState(found.room, found.index));
+    const snapshot = roomState(found.room, found.index);
+    return sendJson(res, 200, snapshot);
   }
 
   if (url.pathname === '/api/duel/update' && req.method === 'POST') {
@@ -656,7 +722,11 @@ const server = http.createServer(async (req, res) => {
       seat.board = cleanBoard(body.board);
       seat.active = cleanActive(body.active);
     }
-    if (Date.now() >= room.endsAt && room.status === 'playing') finishRoom(room, 'time');
+    if (Date.now() >= room.endsAt && room.status === 'playing') {
+      finishRoom(room, 'time');
+    } else if (room.status === 'playing') {
+      broadcastRoom(room); // соперник видит поле сразу после снимка
+    }
     return sendJson(res, 200, roomState(room, found.index));
   }
 

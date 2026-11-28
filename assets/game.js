@@ -1191,6 +1191,18 @@
       if (data.type === 'start') startDuelGame(data);
       else if (data.type === 'stop') stopDuelGame(data);
       else if (data.type === 'ping') notifyDuel('ready');
+      else if (data.type === 'key') {
+        // Клавиши приходят от страницы дуэли: сам iframe скрыт и не получает фокус.
+        try {
+          const event = new KeyboardEvent(data.down ? 'keydown' : 'keyup', {
+            code: String(data.code || ''),
+            key: String(data.key || ''),
+            repeat: Boolean(data.repeat),
+            bubbles: true
+          });
+          window.dispatchEvent(event);
+        } catch (_) {}
+      }
     });
     notifyDuel('ready');
   }
@@ -2570,7 +2582,7 @@
 
     if (duel.active && state === 'playing') {
       duel.snapshotAcc += dt;
-      if (duel.snapshotAcc >= 0.1) {
+      if (duel.snapshotAcc >= 0.05) {
         duel.snapshotAcc = 0;
         sendDuelSnapshot();
       }

@@ -4,119 +4,118 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <meta name="theme-color" content="#070616">
-  <title>NEON TETRIS — дуэль</title>
+  <title>NEON DUEL — дуэль 2 минуты</title>
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
   <link rel="alternate icon" type="image/png" href="assets/favicon.png">
   <link rel="apple-touch-icon" href="assets/favicon-180.png">
   <link rel="stylesheet" href="assets/styles.css">
 </head>
-<body>
+<body class="duel-page">
   <div class="bg-glow bg-glow--one"></div>
   <div class="bg-glow bg-glow--two"></div>
   <div class="scanlines"></div>
 
   <div class="app duel-app">
-    <header class="header duel-header">
-      <div class="logo">
-        <span class="logo__neon">NEON</span><span class="logo__tetris">DUEL</span>
-      </div>
-      <p class="tagline">ДВЕ МИНУТЫ · БОЛЬШЕ ОЧКОВ ПОБЕЖДАЕТ</p>
-      <nav class="duel-nav">
-        <a class="header-link" href="index.html">← В ИГРУ</a>
-        <a class="header-link" href="profile.html">ПРОФИЛЬ →</a>
+    <header class="duel-head">
+      <div class="logo"><span class="logo__neon">NEON</span><span class="logo__tetris">DUEL</span></div>
+      <nav class="duel-head__nav">
+        <a class="header-link" href="index.html">← ИГРА</a>
+        <a class="header-link" href="profile.html">ПРОФИЛЬ</a>
       </nav>
     </header>
 
-    <section class="block duel-lobby" id="lobby">
-      <h2 class="block__title">ПРИГЛАСИ СОПЕРНИКА</h2>
-      <div class="duel-lobby__grid">
-        <div class="duel-lobby__col">
-          <label class="duel-field">
-            <span>ТВОЁ ИМЯ</span>
-            <input id="duel-name" type="text" maxlength="16" placeholder="Игрок" autocomplete="nickname" spellcheck="false">
-          </label>
-          <label class="duel-field">
-            <span>СТАРТ УРОВЕНЬ</span>
-            <select id="duel-level">
-              <option value="1" selected>1</option><option value="2">2</option><option value="3">3</option>
-              <option value="4">4</option><option value="5">5</option><option value="6">6</option>
-              <option value="7">7</option><option value="8">8</option><option value="9">9</option>
-              <option value="10">10</option>
-            </select>
-          </label>
-          <button class="duel-btn duel-btn--primary" id="duel-create" type="button">СОЗДАТЬ КОМНАТУ</button>
-        </div>
-        <div class="duel-lobby__col">
-          <label class="duel-field">
-            <span>КОД КОМНАТЫ</span>
-            <input id="duel-code" type="text" maxlength="12" placeholder="ABC234" autocomplete="off" spellcheck="false">
-          </label>
-          <button class="duel-btn" id="duel-join" type="button">ПРИСОЕДИНИТЬСЯ</button>
-          <p class="duel-lobby__hint">Код даёт создатель комнаты. Можно открыть его ссылку-приглашение.</p>
+    <section class="block d-lobby" id="lobby">
+      <h1 class="d-lobby__title">Дуэль на двоих · 2 минуты</h1>
+      <p class="d-lobby__lead">Победит тот, кто наберёт больше очков. Поля стартуют одновременно после входа соперника.</p>
+
+      <div class="d-lobby__name">
+        <label for="duel-name">ТВОЁ ИМЯ</label>
+        <input id="duel-name" type="text" maxlength="16" placeholder="Игрок" autocomplete="nickname" spellcheck="false">
+      </div>
+
+      <div class="d-lobby__actions">
+        <button class="d-btn d-btn--pink" id="duel-create" type="button">
+          <span>СОЗДАТЬ КОМНАТУ</span><small>получить код и позвать друга</small>
+        </button>
+        <div class="d-lobby__or">или входи по коду</div>
+        <div class="d-lobby__join">
+          <input id="duel-code" type="text" maxlength="12" placeholder="КОД КОМНАТЫ" autocomplete="off" spellcheck="false">
+          <button class="d-btn" id="duel-join" type="button">ВОЙТИ</button>
         </div>
       </div>
-      <p class="duel-status" id="duel-status" role="status"></p>
+
+      <p class="d-status" id="duel-status" role="status"></p>
     </section>
 
-    <section class="duel-room is-hidden" id="room">
-      <div class="duel-topbar block">
-        <div class="duel-room-code">
+    <section class="d-room is-hidden" id="room">
+      <div class="block d-bar">
+        <div class="d-bar__code">
           <span>КОМНАТА</span>
           <b id="room-code">——————</b>
-          <button class="duel-mini" id="copy-code" type="button">КОД</button>
-          <button class="duel-mini" id="copy-link" type="button">ССЫЛКА</button>
+          <button class="d-mini" id="copy-link" type="button">СКОПИРОВАТЬ ССЫЛКУ</button>
         </div>
-        <div class="duel-clock">
-          <span>ДО КОНЦА</span>
+        <div class="d-bar__clock">
+          <span>ОСТАЛОСЬ</span>
           <b id="duel-timer">2:00</b>
         </div>
-        <button class="duel-mini duel-mini--leave" id="leave-room" type="button">ВЫЙТИ</button>
+        <button class="d-mini d-mini--leave" id="leave-room" type="button">ВЫЙТИ</button>
       </div>
 
-      <div class="duel-phase" id="duel-phase">Ожидание соперника...</div>
+      <div class="d-phase" id="duel-phase">Ждём соперника...</div>
 
-      <div class="duel-arena">
-        <div class="duel-side duel-side--you">
-          <div class="duel-side__head">
-            <span>ТЫ</span><b id="you-name">—</b><em id="you-score">0</em>
+      <div class="d-arena">
+        <article class="d-card d-card--you">
+          <header><span>ТЫ</span><b id="you-name">—</b><strong id="you-score">0</strong></header>
+          <div class="d-board">
+            <canvas id="you-board" width="120" height="240" aria-label="Твоё поле"></canvas>
+            <div class="d-board__cover" id="you-cover">ОЖИДАНИЕ СТАРТА</div>
           </div>
-          <div class="duel-field duel-field--you">
-            <iframe id="game-frame" src="index.html?duel=1" title="Твоё игровое поле" scrolling="no"></iframe>
-          </div>
-          <div class="duel-side__foot">ЛИНИИ <span id="you-lines">0</span> · УРОВЕНЬ <span id="you-level">1</span></div>
-        </div>
+          <footer>ЛИНИИ <span id="you-lines">0</span> · УРОВЕНЬ <span id="you-level">1</span></footer>
+        </article>
 
-        <div class="duel-versus" aria-hidden="true">VS</div>
+        <div class="d-vs" aria-hidden="true">VS</div>
 
-        <div class="duel-side duel-side--rival">
-          <div class="duel-side__head">
-            <span>СОПЕРНИК</span><b id="rival-name">—</b><em id="rival-score">0</em>
-          </div>
-          <div class="duel-field duel-field--rival">
+        <article class="d-card d-card--rival">
+          <header><span>СОПЕРНИК</span><b id="rival-name">—</b><strong id="rival-score">0</strong></header>
+          <div class="d-board">
             <canvas id="rival-board" width="120" height="240" aria-label="Поле соперника"></canvas>
+            <div class="d-board__cover" id="rival-cover">ОЖИДАНИЕ СОПЕРНИКА</div>
           </div>
-          <div class="duel-side__foot">ЛИНИИ <span id="rival-lines">0</span> · УРОВЕНЬ <span id="rival-level">1</span></div>
-        </div>
+          <footer>ЛИНИИ <span id="rival-lines">0</span> · УРОВЕНЬ <span id="rival-level">1</span></footer>
+        </article>
       </div>
 
-      <div class="duel-result is-hidden" id="result">
-        <div class="duel-result__card">
-          <div class="overlay__eyebrow" id="result-eyebrow">DUEL END</div>
-          <h2 id="result-title">РАУНД ЗАВЕРШЁН</h2>
-          <p id="result-text"></p>
-          <div class="duel-result__actions">
-            <button class="duel-btn duel-btn--primary" id="rematch" type="button">РЕМАТЧ · НОВЫЙ КОД</button>
-            <button class="duel-btn" id="back-to-lobby" type="button">НОВАЯ КОМНАТА</button>
-          </div>
-        </div>
+      <div class="d-controls" id="d-controls" aria-label="Управление">
+        <button type="button" data-code="ArrowLeft" aria-label="Влево">◀</button>
+        <button type="button" data-code="ArrowUp" aria-label="Поворот">⟳</button>
+        <button type="button" data-code="ArrowRight" aria-label="Вправо">▶</button>
+        <button type="button" data-code="ArrowDown" aria-label="Вниз">▼</button>
+        <button type="button" data-code="Space" aria-label="Бросок">DROP</button>
+        <button type="button" data-code="ShiftLeft" aria-label="Hold">HOLD</button>
       </div>
+      <p class="d-controls__hint">Клавиатура: ← → движение · ↑ поворот · ↓ мягкое падение · Space бросок · Shift hold</p>
     </section>
 
-    <section class="block duel-rating">
+    <section class="block d-top">
       <h2 class="block__title">ТОП ДУЭЛЕЙ</h2>
-      <ol class="duel-rating__list" id="duel-top"><li class="leaderboard__empty">Загрузка...</li></ol>
-      <p class="duel-rating__hint">Победы дуэлей не влияют на общий рекорд игры.</p>
+      <ol class="d-top__list" id="duel-top"><li class="leaderboard__empty">Загрузка...</li></ol>
+      <p class="d-top__hint">Дуэли не влияют на общий рекорд игры.</p>
     </section>
+  </div>
+
+  <!-- Движок игры запускается скрыто; страница дуэли рисует оба поля сама. -->
+  <iframe id="game-frame" class="d-engine" src="index.html?duel=1" title="Игровой движок дуэли" tabindex="-1"></iframe>
+
+  <div class="d-result is-hidden" id="result" role="dialog" aria-modal="true">
+    <div class="d-result__card">
+      <div class="overlay__eyebrow">DUEL END</div>
+      <h2 id="result-title">РАУНД ЗАВЕРШЁН</h2>
+      <p id="result-text"></p>
+      <div class="d-result__actions">
+        <button class="d-btn d-btn--pink" id="rematch" type="button">НОВАЯ КОМНАТА</button>
+        <button class="d-btn" id="back-to-lobby" type="button">К ЛОББИ</button>
+      </div>
+    </div>
   </div>
 
   <script src="assets/duel.js"></script>
