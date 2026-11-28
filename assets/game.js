@@ -1272,12 +1272,43 @@
 
   function sendDuelSnapshot() {
     if (!duel.active || state !== 'playing') return;
+    const n1 = (v) => Math.round(v * 10) / 10;
+    let ghostY = null;
+    if (current && showGhost) {
+      ghostY = current.y;
+      while (!collide(current.matrix, current.x, ghostY + 1)) ghostY++;
+      if (ghostY === current.y) ghostY = null;
+    }
     notifyDuel('snapshot', {
       score,
       lines,
       level,
       board: board.map(row => row.map(cell => cell || '.').join('')).join(''),
-      active: current ? `${current.type}:${current.x}:${current.y}:${current.rot}` : ''
+      active: current ? `${current.type}:${current.x}:${current.y}:${current.rot}` : '',
+      // Визуальные эффекты те же, что рисует обычная игра: страница дуэли
+      // отрисовывает их на своих canvas, поэтому стилистика не отличается.
+      fx: {
+        shake: n1(shake),
+        danger: board.findIndex(row => row.some(cell => cell !== null)) < 4,
+        blink: lockTimer > 0 && Math.floor(lockTimer * 12) % 2 === 0 ? 0.45 : 1,
+        ghostY,
+        clear: clearing ? { rows: clearing.rows, t: n1(clearing.timer) } : null,
+        fall: fallAnim
+          ? {
+              moves: fallAnim.moves.map(m => [m.fromR, m.toR, m.c, m.type]),
+              t: Math.min(1, fallAnim.timer / fallAnim.duration)
+            }
+          : null,
+        particles: particles.map(p => [n1(p.x), n1(p.y), p.color, n1(p.life)]),
+        popup: comboPopup && comboPopup.classList.contains('is-visible')
+          ? {
+              title: comboPopup.querySelector('.combo-popup__title')?.textContent || '',
+              score: comboPopup.querySelector('.combo-popup__score')?.textContent || '',
+              bonus: comboPopup.querySelector('.combo-popup__bonus')?.textContent || '',
+              variant: comboPopup.className.replace(/\bis-visible\b/g, '').replace('combo-popup', '').trim()
+            }
+          : null
+      }
     });
   }
 
@@ -2582,7 +2613,7 @@
 
     if (duel.active && state === 'playing') {
       duel.snapshotAcc += dt;
-      if (duel.snapshotAcc >= 0.05) {
+      if (duel.snapshotAcc >= 0.033) {
         duel.snapshotAcc = 0;
         sendDuelSnapshot();
       }

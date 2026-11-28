@@ -6,7 +6,7 @@
   const STORAGE_KEY = 'neon-tetris-v1';
   const COLS = 10;
   const ROWS = 20;
-  const CELL = 12;
+  const CELL = 20;
 
   const COLORS = {
     I: '#00f0ff', J: '#3b6bff', L: '#ff9f1c', O: '#ffe600',
@@ -32,6 +32,7 @@
     roomCode: $('room-code'), copyLink: $('copy-link'), leave: $('leave-room'),
     timer: $('duel-timer'), phase: $('duel-phase'), frame: $('game-frame'),
     youBoard: $('you-board'), rivalBoard: $('rival-board'),
+    youPopup: $('you-popup'),
     youCover: $('you-cover'), rivalCover: $('rival-cover'),
     youName: $('you-name'), youScore: $('you-score'), youLines: $('you-lines'), youLevel: $('you-level'),
     rivalName: $('rival-name'), rivalScore: $('rival-score'), rivalLines: $('rival-lines'), rivalLevel: $('rival-level'),
@@ -84,6 +85,7 @@
   let lastUpdateAt = 0;
   let finished = false;
   let youToppedOut = false;
+  let lastPopupKey = '';
 
   // ---------- Утилиты ----------
 
@@ -162,63 +164,192 @@
     return out;
   }
 
-  function drawCell(ctx, r, c, type, alpha = 1) {
-    const x = c * CELL;
-    const y = r * CELL;
-    const color = COLORS[type];
-    if (!color) return;
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.shadowColor = color;
-    ctx.shadowBlur = 7;
-    ctx.fillStyle = color;
-    ctx.fillRect(x + 1, y + 1, CELL - 2, CELL - 2);
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = 'rgba(255,255,255,0.3)';
-    ctx.fillRect(x + 2, y + 2, CELL - 4, 2);
-    ctx.restore();
+  // Отрисовка повторяет игру: те же блоки, свечение, призрак, каскады,
+  // вспышку очистки, частицы и лёгкий shake. Отсюда и одинаковая стилистика.
+  function roundRect(c, x, y, w, h, r) {
+    c.beginPath();
+    if (c.roundRect) {
+      c.roundRect(x, y, w, h, r);
+    } else {
+      c.moveTo(x + r, y);
+      c.arcTo(x + w, y, x + w, y + h, r);
+      c.arcTo(x + w, y + h, x, y + h, r);
+      c.arcTo(x, y + h, x, y, r);
+      c.arcTo(x, y, x + w, y, r);
+      c.closePath();
+    }
   }
 
-  function drawBoard(ctx, boardText, activeText) {
-    ctx.clearRect(0, 0, COLS * CELL, ROWS * CELL);
+  function drawBlock(c, px, py, size, color, alpha = 1, ghost = false) {
+    if (!color) return;
+    c.save();
+    c.globalAlpha = alpha;
+    if (ghost) {
+      c.strokeStyle = color;
+      c.lineWidth = 2;
+      c.shadowColor = color;
+      c.shadowBlur = 10;
+      roundRect(c, px + 3, py + 3, size - 6, size - 6, 4);
+      c.stroke();
+      c.restore();
+      return;
+    }
+    c.shadowColor = color;
+    c.shadowBlur = 13;
+    c.fillStyle = color;
+    roundRect(c, px + 1, py + 1, size - 2, size - 2, 4);
+    c.fill();
+    c.shadowBlur = 0;
+    const grad = c.createLinearGradient(px, py, px, py + size);
+    grad.addColorStop(0, 'rgba(255,255,255,0.55)');
+    grad.addColorStop(0.4, 'rgba(255,255,255,0.06)');
+    grad.addColorStop(1, 'rgba(0,0,0,0.32)');
+    c.fillStyle = grad;
+    roundRect(c, px + 1, py + 1, size - 2, size - 2, 4);
+    c.fill();
+    c.strokeStyle = 'rgba(255,255,255,0.65)';
+    c.lineWidth = 1;
+    roundRect(c, px + 1.5, py + 1.5, size - 3, size - 3, 4);
+    c.stroke();
+    c.restore();
+  }
+
+  function drawPiece(ctx, matrix, type, px, py, alpha = 1, ghost = false) {
+    for (let r = 0; r < matrix.length; r++) {
+      for (let c = 0; c < matrix[r].length; c++) {
+        if (matrix[r][c]) drawBlock(ctx, (px + c) * CELL, (py + r) * CELL, CELL, COLORS[type], alpha, ghost);
+      }
+    }
+  }
+
+  function drawBoard(ctx, boardText, activeText, fx = {}) {
+    const w = COLS * CELL;
+    const h = ROWS * CELL;
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+    if (fx.shake > 0) {
+      const mag = 5 * (fx.shake / 0.3);
+      ctx.translate((Math.random() * 2 - 1) * mag, (Math.random() * 2 - 1) * mag);
+    }
     ctx.fillStyle = '#06050f';
-    ctx.fillRect(0, 0, COLS * CELL, ROWS * CELL);
-    ctx.strokeStyle = 'rgba(120,100,255,0.13)';
-    ctx.lineWidth = 0.5;
-    for (let c = 1; c < COLS; c++) {
-      ctx.beginPath(); ctx.moveTo(c * CELL + 0.5, 0); ctx.lineTo(c * CELL + 0.5, ROWS * CELL); ctx.stroke();
-    }
-    for (let r = 1; r < ROWS; r++) {
-      ctx.beginPath(); ctx.moveTo(0, r * CELL + 0.5); ctx.lineTo(COLS * CELL, r * CELL + 0.5); ctx.stroke();
-    }
+    ctx.fillRect(-8, -8, w + 16, h + 16);
+    const haze = ctx.createRadialGradient(w / 2, h, 10, w / 2, h, h * 0.85);
+    haze.addColorStop(0, 'rgba(157,75,255,0.14)');
+    haze.addColorStop(1, 'rgba(157,75,255,0)');
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(120,100,255,0.09)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let c = 1; c < COLS; c++) { ctx.moveTo(c * CELL + 0.5, 0); ctx.lineTo(c * CELL + 0.5, h); }
+    for (let r = 1; r < ROWS; r++) { ctx.moveTo(0, r * CELL + 0.5); ctx.lineTo(w, r * CELL + 0.5); }
+    ctx.stroke();
 
     const cells = typeof boardText === 'string' ? boardText : '';
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
         const type = cells[r * COLS + c];
-        if (type && type !== '.') drawCell(ctx, r, c, type);
+        if (type && type !== '.') drawBlock(ctx, c * CELL, r * CELL, CELL, COLORS[type]);
       }
     }
 
-    const m = typeof activeText === 'string'
-      ? /^([IJLOSTZ]):(\d{1,2}):(\d{1,2}):([0-3])$/.exec(activeText) : null;
-    if (!m) return;
-    const matrix = rotateMatrix(SHAPES[m[1]], Number(m[4]));
-    const px = Number(m[2]);
-    const py = Number(m[3]);
-    for (let r = 0; r < matrix.length; r++) {
-      for (let c = 0; c < matrix[r].length; c++) {
-        if (!matrix[r][c]) continue;
-        const x = px + c;
-        const y = py + r;
-        if (x >= 0 && x < COLS && y >= 0 && y < ROWS) drawCell(ctx, y, x, m[1], 0.9);
+    // Каскад: блоки плавно проседают вниз, как в обычной игре.
+    if (fx.fall && Array.isArray(fx.fall.moves)) {
+      const t = Math.min(1, fx.fall.t || 0);
+      const eased = 1 - Math.pow(1 - t, 3);
+      ctx.save();
+      ctx.globalAlpha = 0.16 * (1 - t);
+      for (const m of fx.fall.moves) {
+        const top = Math.min(m[0], m[1]) * CELL + CELL * 0.2;
+        const len = Math.abs(m[1] - m[0]) * CELL + CELL * 0.6;
+        ctx.fillStyle = COLORS[m[3]];
+        ctx.fillRect(m[2] * CELL + CELL * 0.28, top, CELL * 0.44, len);
+      }
+      ctx.restore();
+      for (const m of fx.fall.moves) {
+        const y = (m[0] + (m[1] - m[0]) * eased) * CELL;
+        drawBlock(ctx, m[2] * CELL, y, CELL, COLORS[m[3]]);
       }
     }
+
+    if (fx.danger) {
+      const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 170);
+      ctx.fillStyle = `rgba(255,46,99,${0.05 + 0.07 * pulse})`;
+      ctx.fillRect(0, 0, w, 4 * CELL);
+      ctx.strokeStyle = `rgba(255,46,99,${0.3 + 0.35 * pulse})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, 4 * CELL + 0.5);
+      ctx.lineTo(w, 4 * CELL + 0.5);
+      ctx.stroke();
+    }
+
+    if (fx.clear && Array.isArray(fx.clear.rows)) {
+      const alpha = 0.15 + 0.35 * Math.abs(Math.sin((fx.clear.t || 0) * 18));
+      ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+      for (const r of fx.clear.rows) ctx.fillRect(0, r * CELL, w, CELL);
+    }
+
+    // Отрицательные x/y допустимы: у левого края фигура обрезается canvas,
+    // а не пропадает целиком.
+    const m = typeof activeText === 'string'
+      ? /^([IJLOSTZ]):(-?\d{1,3}):(-?\d{1,3}):([0-3])$/.exec(activeText) : null;
+    if (m && !(fx.clear && fx.clear.rows)) {
+      const matrix = rotateMatrix(SHAPES[m[1]], Number(m[4]));
+      const px = Number(m[2]);
+      const py = Number(m[3]);
+      if (Number.isFinite(fx.ghostY)) drawPiece(ctx, matrix, m[1], px, fx.ghostY, 0.42, true);
+      drawPiece(ctx, matrix, m[1], px, py, Number.isFinite(fx.blink) ? fx.blink : 1);
+    }
+
+    if (Array.isArray(fx.particles)) {
+      for (const p of fx.particles) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, (p[3] || 0) / 0.85));
+        ctx.shadowColor = p[2];
+        ctx.shadowBlur = 8;
+        ctx.fillStyle = p[2];
+        ctx.fillRect(p[0] * CELL - 3, p[1] * CELL - 3, 6, 6);
+        ctx.restore();
+      }
+    }
+    ctx.restore();
   }
 
   function setCover(node, text) {
     node.textContent = text || '';
     node.classList.toggle('is-hidden', !text);
+  }
+
+  // Попапы бонусов берём прямо из игры — те же тексты и та же анимация CSS.
+  function applyPopup(popup) {
+    if (!popup) {
+      if (lastPopupKey) {
+        lastPopupKey = '';
+        el.youPopup.classList.remove('is-visible');
+      }
+      return;
+    }
+    const key = `${popup.variant}|${popup.title}|${popup.score}|${popup.bonus}`;
+    if (key === lastPopupKey) return;
+    lastPopupKey = key;
+    el.youPopup.className = `combo-popup${popup.variant ? ` ${popup.variant}` : ''}`;
+    el.youPopup.replaceChildren();
+    const title = document.createElement('div');
+    title.className = 'combo-popup__title';
+    title.textContent = popup.title;
+    const score = document.createElement('div');
+    score.className = 'combo-popup__score';
+    score.textContent = popup.score;
+    el.youPopup.append(title, score);
+    if (popup.bonus) {
+      const bonus = document.createElement('div');
+      bonus.className = 'combo-popup__bonus';
+      bonus.textContent = popup.bonus;
+      el.youPopup.appendChild(bonus);
+    }
+    void el.youPopup.offsetWidth;
+    el.youPopup.classList.add('is-visible');
   }
 
   // ---------- Обмен с игровым iframe ----------
@@ -238,6 +369,8 @@
     gameStarted = false;
     lastSnapshot = null;
     youToppedOut = false;
+    lastPopupKey = '';
+    el.youPopup.classList.remove('is-visible');
     el.frame.src = `index.html?duel=1&r=${Date.now()}`;
   }
 
@@ -261,7 +394,8 @@
       setCover(el.youCover, '');
     } else if (data.type === 'snapshot') {
       lastSnapshot = data;
-      drawBoard(youCtx, data.board, data.active);
+      drawBoard(youCtx, data.board, data.active, data.fx);
+      applyPopup(data.fx && data.fx.popup);
       el.youScore.textContent = fmtNumber(data.score || 0);
       el.youLines.textContent = fmtNumber(data.lines || 0);
       el.youLevel.textContent = fmtNumber(data.level || 1);
