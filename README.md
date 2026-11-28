@@ -185,8 +185,8 @@ API дуэлей:
 | `POST` | `/api/duel/join` | войти по коду (`name`, `code`), получить секрет второго места |
 | `GET` | `/api/duel/stream?code=...&seat=...` | Server-Sent Events: сервер сам присылает состояние комнаты |
 | `GET` | `/api/duel/state?code=...&seat=...` | состояние комнаты запасным опросом (если SSE недоступен) |
-| `POST` | `/api/duel/update` | отправить свой снимок (`code`, `seat`, `score`, `lines`, `level`, `board`, `active`) |
-| `GET` | `/api/duels/top?range=all` | топ дуэлей по победам |
+| `POST` | `/api/duel/update` | отправить свой снимок (`code`, `seat`, `score`, `lines`, `level`, `board`, `active`, `fx`) |
+| `GET` | `/api/duels/top?range=all` | топ дуэлей по победам; в ответе есть `winrate`, `wins`, `games` |
 
 Секрет места выдаётся только клиенту и не попадает в ответы состояния; подменить чужой снимок без него нельзя.
 

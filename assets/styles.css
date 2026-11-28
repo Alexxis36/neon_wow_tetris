@@ -1190,9 +1190,33 @@ body.is-embed .overlay__hint { font-size: 10px; }
 
 .d-top { margin-top: 14px; }
 .d-top__list { display: flex; flex-direction: column; gap: 5px; margin: 0; padding: 0; list-style: none; }
-.d-top__item { display: flex; align-items: baseline; gap: 10px; padding: 6px 8px; border-bottom: 1px solid rgba(120, 100, 255, 0.14); }
+.d-top__item { position: relative; display: flex; align-items: baseline; gap: 10px; padding: 6px 8px; border-bottom: 1px solid rgba(120, 100, 255, 0.14); cursor: help; transition: background 0.15s; }
+.d-top__item:hover, .d-top__item:focus { outline: none; background: rgba(0, 240, 255, 0.07); }
+.d-top__item::after {
+  content: attr(data-tip);
+  position: absolute;
+  right: 6px;
+  bottom: calc(100% + 6px);
+  z-index: 12;
+  padding: 6px 9px;
+  border: 1px solid rgba(0, 240, 255, 0.45);
+  border-radius: 6px;
+  background: rgba(8, 7, 24, 0.97);
+  box-shadow: 0 0 18px rgba(0, 240, 255, 0.22);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  transition: opacity 0.15s, transform 0.15s, visibility 0.15s;
+  pointer-events: none;
+}
+.d-top__item:hover::after, .d-top__item:focus::after { opacity: 1; visibility: visible; transform: translateY(0); }
 .d-top__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.d-top__wins { margin-left: auto; font-family: var(--font-display); font-size: 10px; color: var(--cyan); letter-spacing: 0.08em; }
+.d-top__rate { margin-left: auto; font-family: var(--font-display); font-size: 11px; color: var(--cyan); letter-spacing: 0.08em; text-shadow: 0 0 10px rgba(0, 240, 255, 0.45); }
 .d-top__hint { margin: 10px 0 0; color: var(--muted); font-size: 11px; }
 
 /* iframe движка: только поле, без панелей и шапки. */

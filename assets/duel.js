@@ -715,10 +715,15 @@
         const name = document.createElement('span');
         name.className = 'd-top__name';
         name.textContent = entry.name;
-        const wins = document.createElement('span');
-        wins.className = 'd-top__wins';
-        wins.textContent = `${entry.wins}П / ${entry.games}И`;
-        li.append(rank, name, wins);
+        const rate = document.createElement('span');
+        rate.className = 'd-top__rate';
+        const winrate = Number(entry.winrate) || 0;
+        rate.textContent = `${winrate}%`;
+        const detail = `Победы: ${entry.wins || 0} · Игры: ${entry.games || 0}`;
+        li.dataset.tip = detail;
+        li.tabIndex = 0;
+        li.setAttribute('aria-label', `${entry.name}. Винрейт ${winrate}%. ${detail}`);
+        li.append(rank, name, rate);
         el.top.appendChild(li);
       });
     } catch (_) {

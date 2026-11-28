@@ -296,6 +296,7 @@ function duelTop(n = 5, range = 'all') {
     s.bestScore = Math.max(s.bestScore, r.score);
   }
   return [...stats.values()]
+    .map(s => ({ ...s, winrate: s.games ? Math.round((s.wins / s.games) * 100) : 0 }))
     .sort((a, b) => b.wins - a.wins || b.bestScore - a.bestScore || b.games - a.games)
     .slice(0, n);
 }
