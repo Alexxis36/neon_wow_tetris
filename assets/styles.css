@@ -1178,8 +1178,12 @@ body.is-embed .overlay__hint { font-size: 10px; }
 }
 .d-controls button.is-pressed { background: rgba(0, 240, 255, 0.35); box-shadow: 0 0 16px rgba(0, 240, 255, 0.4); }
 .d-controls__hint { margin: 0; text-align: center; font-size: 10px; color: var(--muted); }
-/* На сенсорном экране клавиатурная подсказка не нужна. */
-@media (pointer: coarse) { .d-controls__hint { display: none; } }
+/* На сенсорном экране клавиатурные подсказки не нужны — в том числе
+   в альбомной ориентации телефона, где ширина уже больше 780 px. */
+@media (pointer: coarse) {
+  .d-controls__hint,
+  .controls { display: none; }
+}
 
 /* Движок игры скрыт: видим только нарисованные поля. */
 .d-engine { position: fixed; left: -10000px; top: 0; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
