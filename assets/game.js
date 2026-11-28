@@ -11,6 +11,12 @@
   if (embedMode) document.body.classList.add('is-embed');
   if (duelMode) document.body.classList.add('is-duel');
 
+  // На телефоне/планшете Basic Input — сенсорный, поэтому подсказки про
+  // Enter/P бесполезны. На ноутбуке с тачскрином основной указатель мышь.
+  const touchMode = typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+  const hint = (desktop, touch) => touchMode ? touch : desktop;
+
   // ---------- Константы ----------
   const COLS = 10;
   const ROWS = 20;
@@ -193,6 +199,10 @@
   const replayCopyBtn = document.getElementById('replay-copy');
   const replayStatusEl = document.getElementById('replay-status');
   const replayBadge = document.getElementById('replay-badge');
+  if (replayBadge) replayBadge.textContent = hint(
+    'РЕПЛЕЙ · ESC — ВЫХОД',
+    'РЕПЛЕЙ · ТАП — ВЫХОД'
+  );
   // В дуэли имя и seed задаёт страница комнаты, а не сервер реплеев.
   const duel = { active: false, name: '', snapshotAcc: 0 };
 
@@ -2016,13 +2026,19 @@
         '<br><span class="overlay__touch">Тап — поворот · Свайп вниз — DROP · Свайп вверх — HOLD</span>' +
         `<br><span class="overlay__record">Рекорд: <b>${bestScore.toLocaleString('ru-RU')}</b></span>`;
       startBtn.textContent = 'НАЧАТЬ ИГРУ';
-      overlayHint.textContent = 'Enter — старт · P — пауза';
+      overlayHint.textContent = hint(
+        'Enter — старт · P — пауза',
+        'Кнопка «НАЧАТЬ ИГРУ» · пауза — в углу экрана'
+      );
     } else if (kind === 'paused') {
       overlayEyebrow.textContent = 'PAUSED';
       overlayTitle.textContent = 'ПАУЗА';
       overlayText.innerHTML = 'Игра на паузе.<br>Продолжай, когда будешь готов.';
       startBtn.textContent = 'ПРОДОЛЖИТЬ';
-      overlayHint.textContent = 'P или Enter — продолжить';
+      overlayHint.textContent = hint(
+        'P или Enter — продолжить',
+        'Нажми «ПРОДОЛЖИТЬ»'
+      );
     } else if (kind === 'replay-over') {
       overlayEyebrow.textContent = 'REPLAY END';
       overlayTitle.textContent = 'РЕПЛЕЙ ЗАВЕРШЁН';
@@ -2031,8 +2047,8 @@
         replayBlockHtml();
       startBtn.textContent = 'ПОВТОР РЕПЛЕЯ';
       overlayHint.textContent = embedMode
-        ? 'Enter — повтор · Esc — выход в профиль'
-        : 'Enter — повтор · вставь другой код в блок РЕПЛЕЙ';
+        ? hint('Enter — повтор · Esc — выход в профиль', 'Кнопка «ПОВТОР РЕПЛЕЯ» · выход в профиль')
+        : hint('Enter — повтор · вставь другой код в блок РЕПЛЕЙ', 'Кнопка «ПОВТОР РЕПЛЕЯ» · другой код в блоке РЕПЛЕЙ');
     } else {
       overlayEyebrow.textContent = 'GAME OVER';
       overlayTitle.textContent = 'КОНЕЦ ИГРЫ';
@@ -2041,7 +2057,10 @@
         `<span class="overlay__record">Лучший результат: <b>${bestScore.toLocaleString('ru-RU')}</b></span>` +
         replayBlockHtml();
       startBtn.textContent = 'ЕЩЁ РАЗ';
-      overlayHint.textContent = 'Enter — рестарт · реплей смотри в ПРОФИЛЕ';
+      overlayHint.textContent = hint(
+        'Enter — рестарт · реплей смотри в ПРОФИЛЕ',
+        'Кнопка «ЕЩЁ РАЗ» · реплей смотри в ПРОФИЛЕ'
+      );
     }
   }
 
